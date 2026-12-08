@@ -1,6 +1,6 @@
 # FaceLock
 
-Locks your Mac when you walk away. It checks for your face with the webcam every 30 seconds, entirely on this Mac.
+Locks your Mac when you walk away. It checks for your face with the webcam every 30 seconds, less often while you are typing, entirely on this Mac.
 
 FaceLock is not a login and cannot tell a video of you from you. It notices a face that stays perfectly still for minutes, such as a propped-up photo, and asks you to turn your head before staying unlocked.
 
@@ -21,9 +21,11 @@ FaceLock lives in the menu bar. At each check it turns the camera on, looks for 
 
 The worst case counts a full interval, every recheck at its longest and a 10 s countdown, plus the time the camera takes to send its first frame. On the demo camera, a Balanced run locked about 53 s after the photo left.
 
+While you type or move the mouse, FaceLock skips the routine check: if one comes due less than 10 s after your last key press or mouse move, the camera stays off until input has been quiet for 10 s, and a check runs anyway once 5 minutes have passed since FaceLock last saw you or you last unlocked. Input doesn't say who is typing, so if you leave and someone else keeps typing, the first check can come up to 5 minutes after FaceLock last saw you instead of one interval later: about 332 s to a lock on Balanced instead of 62 s. "Skip routine checks while typing" in Settings > General turns this off.
+
 Each look runs two models on the Neural Engine: YuNet finds faces and five landmarks, and ArcFace r50 (downloaded once from InsightFace, see [Install](#install)) turns an aligned crop into 512 numbers that are compared with your enrolled looks. A face that is too small, tilted, turned away, cut off, dark or blurry is "unclear", never "stranger", and follows the same cadence as an empty room, so a badly posed owner is never locked faster than an absent one. Only a clear face that scores like nobody you know, in 2 frames of one check, gets the faster recheck.
 
-A camera that sends no frame (lid closed, unplugged, suspended, failing) is never taken for an empty room: that check is retried with backoff, can never lead to a lock, and after two in a row the menu says "Not protecting: the camera isn't responding" while FaceLock rebuilds its camera session. Nothing runs while the screen is locked, the display or the Mac is asleep, or FaceLock is paused, and nothing polls. When the display wakes, a check runs at once.
+A camera that sends no frame (lid closed, unplugged, suspended, failing) is never taken for an empty room: that check is retried with backoff, can never lead to a lock, and after two in a row the menu says "Not protecting: the camera isn't responding" while FaceLock rebuilds its camera session. Nothing runs while the screen is locked, the display or the Mac is asleep, or FaceLock is paused, and those states arrive as system notifications, not by polling. What FaceLock does poll is the time since your last key press or mouse move: every 2 to 10 s while a check is being skipped because you are typing, and during the countdown. When the display wakes, a check runs at once.
 
 The menu bar icon carries the state in its shape:
 
@@ -111,7 +113,7 @@ macOS does not keep login keychain items to one Mac, so Migration Assistant can 
 
 | Pane | What's there |
 |---|---|
-| General | How often to check (with the longest time to lock for each preset), countdown length (5, 10 or 15 s), slower checks on battery, notifications (and whether macOS allows them), sound, start at login |
+| General | How often to check (with the longest time to lock for each preset), countdown length (5, 10 or 15 s), skip routine checks while typing, slower checks on battery, notifications (and whether macOS allows them), sound, start at login |
 | Detection | Your threshold report, Recalibrate, Check with Someone Else, Teach a New Look, learned looks and Reset, lock when someone else is looking, the still-face check (Off, Observe, On) |
 | Privacy | What is stored and where, the last 7 days, show or delete the log, delete everything |
 | Diagnostics | Where each model runs (Neural Engine or CPU), whether the lock call is present (never called there), Measure Camera Timing |

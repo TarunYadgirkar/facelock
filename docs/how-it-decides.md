@@ -39,7 +39,7 @@ A window is "stranger" only when at least 2 of its frames are stranger frames. O
 ```mermaid
 stateDiagram-v2
     [*] --> Watching
-    Watching --> Checking: every interval
+    Watching --> Checking: every interval, later while you type
     Checking --> Watching: you
     Checking --> Looking: no face or unclear
     Checking --> Stranger: 2+ stranger frames
@@ -47,7 +47,7 @@ stateDiagram-v2
     Stranger --> Checking: faster recheck
     Checking --> Countdown: confirm_checks misses in a row
     Countdown --> Watching: your face
-    Countdown --> Confirm: any other face, or input
+    Countdown --> Confirm: input, or another face seen by its end
     Confirm --> Watching: you
     Confirm --> Locked: anyone else or nobody
     Countdown --> Locked: nobody for the whole countdown
@@ -61,11 +61,13 @@ stateDiagram-v2
 
 The worst case adds a full interval, every recheck, every window at its time cap, and a 10 s countdown; the time the camera takes to open its first frame comes on top of each window. With a camera that delivers frames at normal speed the windows end after 6 frames, and a Balanced run in `facelock-bench dry-run --leave-after 5` locked 54 s after the scene emptied.
 
-The countdown keeps the camera on at about 4 frames a second. Your face cancels it. Any other face, a key press, a mouse move or "I'm here" also stops it, but only to take one more full look: the panel says "Checking for you…", and if that check does not see you, the Mac locks with no second countdown. Someone at the keyboard can delay a lock once and cannot cancel it indefinitely. Every cancel is logged with its cause.
+While you type or move the mouse, FaceLock skips the routine check. When a check comes due and the last key press or mouse move was under 10 s ago, the camera stays off and the check waits until input has been quiet for 10 s. A check runs anyway once 5 minutes have passed since FaceLock last saw you or you last unlocked, so it never goes longer than that without seeing your face. Only the routine check from Watching is skipped: rechecks after a miss, Check Now and the check at wake always run. This is "Skip routine checks while typing" in Settings > General, on by default. Input does not say who is typing. If you leave and someone else keeps typing, the first check can come as late as 5 minutes after FaceLock last saw you instead of one interval later, and the worst case above grows by the difference: about 332 s on Balanced instead of 62 s. With the setting off, the table holds whoever is typing.
+
+The countdown keeps the camera on at about 4 frames a second. Your face cancels it. A key press, a mouse move or "I'm here" also stops it, but only to take one more full look: the panel says "Checking for you…", and if that check does not see you, the Mac locks with no second countdown. Another face does not stop the countdown: it runs to its end, and if a face that was not recognized as you was in view at any point, the same one more look runs before the lock. Someone at the keyboard can delay a lock once and cannot cancel it indefinitely. Every cancel is logged with its cause.
 
 If the lock call fails, FaceLock puts the display to sleep, posts a notification (always, even with notifications turned off in Settings) and goes on looking for you: the menu says "Lock failed. Looking for you", never "Watching".
 
-Nothing runs while the screen is locked, the display or the Mac is asleep, the camera is unavailable, or FaceLock is paused. These come from system notifications; nothing polls. When the display or the Mac wakes, a check runs at once, so whoever wakes an unattended Mac starts the normal miss and countdown sequence straight away instead of a full interval later.
+Nothing runs while the screen is locked, the display or the Mac is asleep, the camera is unavailable, or FaceLock is paused. These come from system notifications, not from polling. What FaceLock does poll is the time since the last key press or mouse move: every 2 to 10 s while a routine check is being skipped because you are typing, and during the countdown. When the display or the Mac wakes, a check runs at once, so whoever wakes an unattended Mac starts the normal miss and countdown sequence straight away instead of a full interval later.
 
 ## Pauses
 
@@ -74,7 +76,7 @@ Pause for 15 minutes, 1 hour, until you unlock, or until tomorrow morning (the n
 ## Thresholds
 
 - **F, the floor (0.44).** The highest top-3 stranger score over all 5 LFW stand-in owners (0.3330) plus 0.10, rounded up to 0.01. `facelock-bench accuracy` derives it again; recompute and commit it whenever the model, detector or alignment changes.
-- **T, your threshold.** Each enrollment look is scored against your looks from other poses or sessions, never against one captured within 2 s of it or in the same pose segment. T is the 2nd percentile of those scores minus 0.05, kept between F and C = 0.60. When T falls to F, the calibration report names the looks that score close to strangers and offers "Teach a new look".
+- **T, your threshold.** Each enrollment look is scored against your looks from other poses or sessions, never against one captured within 2 s of it or in the same pose segment. T is the 2nd percentile of those scores minus 0.05, kept between F and C = 0.54. When T falls to F, the calibration report names the looks that score close to strangers and offers "Teach a new look".
 - **Check with someone else.** A second person in front of the camera for 10 s. If their best score comes within 0.05 of T, T rises to that score plus 0.05, capped at C. Their face stays in memory only.
 
 T, F and S live in the encrypted enrollment store with their history. Recalibration runs after each Teach, after each batch of learned looks, and from Settings.

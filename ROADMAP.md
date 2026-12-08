@@ -8,7 +8,7 @@ The target is a median of 0.6 s or less of camera on-time per present check (1.2
 
 ## 2. Tune the provisional limits from a week of the log
 
-S = 0.25, the quality gate (eyes 28 px apart, 25° roll, 0.35 yaw, luma 40, half the enrollment's sharpness) and the enrollment pose rules come from LFW stand-ins, not from a person at a webcam. Read `~/Library/Logs/FaceLock/checks.jsonl` after a week: how often owner checks come back unclear and why, how many countdowns you cancelled (the false-lock rate), and how close your scores sit to T.
+S = 0.25, the quality gate (eyes 28 px apart, 25° roll, 0.5 yaw, luma 40, 35% of the enrollment's sharpness) and the enrollment pose rules come from LFW stand-ins, not from a person at a webcam. Read `~/Library/Logs/FaceLock/checks.jsonl` after a week: how often owner checks come back unclear and why, how many countdowns you cancelled (the false-lock rate), and how close your scores sit to T.
 
 ## 3. Decide on the still-face check
 
@@ -37,6 +37,6 @@ A paired iPhone or Watch going out of range is the other cheap presence signal. 
 
 Masks, large head turns and low resolution degrade ArcFace; a masked or turned-away owner reads as absent, and the rechecks and countdown are the mitigation. Siblings and twins can score like the owner. macOS offers no IR or depth camera to third-party apps, so an RGB webcam is the ceiling.
 
-## 7. A check under 10 ms and 15 mJ on a busy Mac
+## 8. A check under 10 ms and 15 mJ on a busy Mac
 
 The app's own code takes under 2 ms a check, but under memory pressure macOS pages its idle memory out between checks and each check faults Core ML's pages back in (11 to 14 ms of CPU and 31 to 38 mJ a check with swap nearly full, 7.2 ms and 19 mJ without paging). Measure on an idle Mac with `facelock-bench app` first; if paging still dominates, try keeping the models' working set resident between checks and compare footprint against the per-check saving.
