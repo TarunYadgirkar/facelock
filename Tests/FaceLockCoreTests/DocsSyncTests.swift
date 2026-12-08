@@ -1,3 +1,4 @@
+import CryptoKit
 import FaceLockCore
 import Foundation
 import Testing
@@ -49,7 +50,9 @@ struct DocsSyncTests {
     static func expect(_ doc: String, says claims: [DocClaim]) throws {
         let text = try String(contentsOf: RepoHygieneTests.root.appendingPathComponent(doc), encoding: .utf8)
         for c in claims {
-            #expect(text.contains(c.fragment), "\(doc) should say \"\(c.fragment)\", which comes from \(c.source)")
+            // A local Bool, or the failure prints the whole doc as the expression's value.
+            let stated = text.contains(c.fragment)
+            #expect(stated, "\(doc) should say \"\(c.fragment)\", which comes from \(c.source)")
         }
     }
 
@@ -78,11 +81,16 @@ struct DocsSyncTests {
         return "retried after \(num(delays[0])) s, then \(later) and every \(num(Cadence.cameraRetryCap)) s"
     }
 
-    static var cameraNotResponding: String {
+    /// The menu's status line for a watcher changed as given, cut to its first sentences.
+    static func menu(sentences: Int = 1, _ change: (inout WatcherState) -> Void) -> String {
         var s = WatcherState()
-        s.cameraFailures = WatcherState.cameraFailureLimit
-        let menu = s.status(now: t0).text.components(separatedBy: ". ")[0]
-        return "\(spelled(WatcherState.cameraFailureLimit)) in a row the menu says \"\(menu)\""
+        change(&s)
+        return s.status(now: t0).text.components(separatedBy: ". ").prefix(sentences).joined(separator: ". ")
+    }
+
+    static var cameraNotResponding: String {
+        let limit = WatcherState.cameraFailureLimit
+        return "\(spelled(limit)) in a row the menu says \"\(menu { $0.cameraFailures = limit })\""
     }
 
     /// The fewest stranger frames that make a window "stranger".
@@ -112,6 +120,16 @@ struct DocsSyncTests {
         .owner: "Another face does not stop the countdown",
         .anyFace: "Any other face also stops it",
     ]
+
+    /// A saved enrollment's file mode and the size of the key it is sealed with.
+    static func savedEnrollment() throws -> (mode: String, keyBits: Int) {
+        let keys = InMemoryKeyStore()
+        let store = EnrollmentStore(url: try scratchDirectory().appendingPathComponent("enrollment.v2"), keys: keys)
+        try store.save(samplePayload())
+        let mode = try #require(FileManager.default.attributesOfItem(atPath: store.url.path)[.posixPermissions] as? NSNumber)
+        let key = try #require(try keys.loadKey())
+        return ("0\(String(mode.intValue, radix: 8))", key.bitCount)
+    }
 
     static func forbiddenExtensions() throws -> String {
         let url = RepoHygieneTests.root.appendingPathComponent("scripts/check-no-biometrics.sh")
@@ -164,6 +182,7 @@ struct DocsSyncTests {
         let choices = WatcherSettings.countdownChoices.map { String($0) }
         let lengths = "\(choices.dropLast().joined(separator: ", ")) or \(choices.last ?? "")"
         let modes = StillFaceMode.allCases.map { $0.rawValue.capitalized }.joined(separator: ", ")
+        let saved = try Self.savedEnrollment()
         try Self.expect("README.md", says: [
             DocClaim("\(looks) looks", from: "EnrollmentTarget.allCases"),
             DocClaim("A look fills after \(views) clear views at least \(spacing) apart",
@@ -172,6 +191,7 @@ struct DocsSyncTests {
             DocClaim("\(num(TeachSession.lightSeconds)) seconds in different light", from: "TeachSession.lightSeconds"),
             DocClaim("`\(tilde(EnrollmentStore.defaultURL))`", from: "EnrollmentStore.defaultURL"),
             DocClaim("lists of \(embeddingSize) numbers", from: "embeddingSize"),
+            DocClaim("File mode \(saved.mode)", from: "the mode EnrollmentStore.save(_:) writes"),
             DocClaim("`\(tilde(TelemetryLog.defaultURL))`", from: "TelemetryLog.defaultURL"),
             DocClaim("Rotated at \(megabytes) MB; no line is kept longer than \(days) days", from: "TelemetryLog.maxBytes and keepDays"),
             DocClaim("countdown length (\(lengths) s)", from: "WatcherSettings.countdownChoices"),
@@ -195,6 +215,7 @@ struct DocsSyncTests {
             DocClaim("(\(tenths(recheck.duration)) s for a recheck)", from: "WindowPolicy.recheck"),
             DocClaim("the windows end after \(frames) frames", from: "WindowPolicy.regular.maxFrames"),
             DocClaim("sends no frame within \(num(WindowPolicy.openTimeout)) s", from: "WindowPolicy.openTimeout"),
+            DocClaim("logged as `\(WindowVerdict.cameraFailed.rawValue)`", from: "WindowVerdict.cameraFailed"),
             DocClaim(Self.cameraRetries, from: "Cadence.cameraRetryDelay(failures:)"),
             DocClaim(Self.cameraNotResponding, from: "WatcherState.cameraFailureLimit and WatcherState.status(now:)"),
         ])
@@ -221,6 +242,10 @@ struct DocsSyncTests {
         let heartbeat = num(WatcherSettings.activeHeartbeat / 60)
         let typing = Self.worstCaseWhileTyping(balanced), usual = Self.worstCase(balanced)
         let stopWording = Self.countdownStopWording[countdown.stopRule] ?? "a countdown paragraph for stop rule \(countdown.stopRule.rawValue)"
+        let lockFailed = Self.menu(sentences: 2) {
+            $0.phase = .looking
+            $0.lockFailed = true
+        }
         let rows = Self.presets.map { c -> DocClaim in
             let rechecks = Self.rechecks(c).joined(separator: ", ")
             let row = "| \(c.name.title) | \(num(c.interval)) s | \(rechecks) | \(num(c.strangerInterval)) s | \(c.confirmChecks) | \(Self.worstCase(c)) |"
@@ -242,6 +267,7 @@ struct DocsSyncTests {
             DocClaim("every \(floor) to \(grace) s while a routine check is being skipped",
                      from: "WatcherSettings.activeRecheckFloor and activeInputGrace"),
             DocClaim("(the next \(Pause.morningHour):00 AM)", from: "Pause.morningHour"),
+            DocClaim("the menu says \"\(lockFailed)\"", from: "WatcherState.status(now:) after a failed lock"),
         ]
         try Self.expect("docs/how-it-decides.md", says: rows + claims)
     }
@@ -253,7 +279,7 @@ struct DocsSyncTests {
         let learning = AdaptationPolicy.standard
         try Self.expect("docs/how-it-decides.md", says: [
             DocClaim("F, the floor (\(score(ModelCalibration.floor)))", from: "ModelCalibration.floor"),
-            DocClaim("plus \(score(ModelCalibration.floorMargin))", from: "ModelCalibration.floorMargin"),
+            DocClaim("plus \(score(ModelCalibration.floorMargin)), rounded up", from: "ModelCalibration.floorMargin"),
             DocClaim("within \(num(Calibrator.blockOutSeconds)) s of it", from: "Calibrator.blockOutSeconds"),
             DocClaim("T is the \(percentile) percentile of those scores minus \(score(Calibrator.ownerMargin))",
                      from: "Calibrator.ownerLowQuantile and ownerMargin"),
@@ -278,6 +304,8 @@ struct DocsSyncTests {
         try Self.expect("docs/how-it-decides.md", says: [
             DocClaim("(eyes at least \(eyes) px apart) appear in \(Self.secondFaceChecks) checks in a row",
                      from: "VerdictRules.secondFaceMinInterOcular and the watcher's second-face count"),
+            DocClaim("the menu bar says \"\(Self.menu { $0.someoneElseInView = true })\"",
+                     from: "WatcherState.status(now:) with someone else in view"),
             DocClaim("\"Lock when someone else is looking\" is \(onOff(s.lockWhenSomeoneElseLooks)) by default",
                      from: "WatcherSettings().lockWhenSomeoneElseLooks"),
             DocClaim("flags \(StillFaceDetector.minChecks) present checks over at least \(minutes) minutes",
@@ -294,11 +322,13 @@ struct DocsSyncTests {
     @Test("docs/privacy.md")
     func privacy() throws {
         let megabytes = TelemetryLog.maxBytes / (1024 * 1024), days = num(TelemetryLog.keepDays)
-        let extensions = try Self.forbiddenExtensions()
+        let extensions = try Self.forbiddenExtensions(), saved = try Self.savedEnrollment()
         try Self.expect("docs/privacy.md", says: [
             DocClaim("`\(tilde(EnrollmentStore.defaultURL))`", from: "EnrollmentStore.defaultURL"),
             DocClaim("`\(tilde(TelemetryLog.defaultURL))`", from: "TelemetryLog.defaultURL"),
             DocClaim("\(embeddingSize) numbers each", from: "embeddingSize"),
+            DocClaim("with a \(saved.keyBits)-bit key", from: "the key EnrollmentStore.save(_:) creates"),
+            DocClaim("file mode \(saved.mode); excluded from Time Machine", from: "the mode EnrollmentStore.save(_:) writes"),
             DocClaim("rotated at \(megabytes) MB; no record kept longer than \(days) days", from: "TelemetryLog.maxBytes and keepDays"),
             DocClaim(extensions, from: "the forbidden list in scripts/check-no-biometrics.sh"),
         ])
