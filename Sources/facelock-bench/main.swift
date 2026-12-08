@@ -48,6 +48,8 @@ facelock-bench: FaceLock's benchmark harness. Every subcommand runs in memory an
   cold [--runs 4]
   idle [--seconds 600] [--state present|locked]
   owner-report [--out PATH]          (refuses any path inside the repo)
+  calibration-replay [--log PATH] [--in-force 0.60] [--within 15]
+                                     (what a lower T would have done to a check log; reads it, changes nothing)
   plan                               (compute plan of both models)
   assemble (--onnx w600k_r50.onnx | --zip buffalo_l.zip) --out DIR   (rebuild ArcFaceR50.mlmodelc as the app does)
   dry-run [--image PATH] [--seconds 120] [--leave-after 5]
@@ -80,6 +82,10 @@ func run() async throws {
                                      state: args.string("state", "present")))
     case "owner-report":
         try OwnerReport.run(out: args.url("out"))
+    case "calibration-replay":
+        printJSON(try CalibrationReplay.run(log: args.url("log") ?? TelemetryLog.defaultURL,
+                                            inForce: args.has("in-force") ? Float(args.double("in-force", 0.6)) : nil,
+                                            within: args.double("within", 15)))
     case "fixture-inputs":
         guard let out = args.url("out") else { throw BenchError("fixture-inputs needs --out DIR (outside the repo)") }
         try FixtureInputs.run(image: args.url("image") ?? fixture, models: models, out: out)
