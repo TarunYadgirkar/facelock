@@ -41,8 +41,12 @@ func rounded(_ x: Double, _ places: Int = 4) -> Double {
 }
 
 func printJSON(_ obj: Any) {
-    let data = try! JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
-    print(String(decoding: data, as: UTF8.self))
+    do {
+        let data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+        print(String(decoding: data, as: UTF8.self))
+    } catch {
+        fputs("error: failed to serialize JSON: \(error)\n", stderr)
+    }
 }
 
 func chipSlug() -> String {

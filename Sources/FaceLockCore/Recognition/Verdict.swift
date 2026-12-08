@@ -31,7 +31,7 @@ public enum ModelCalibration {
     public static let floor: Float = 0.44
     public static let floorSource = "facelock-bench accuracy, LFW stand-in owners, stranger max 0.3330 + 0.10"
     public static let strangerScore: Float = 0.25
-    public static let ceiling: Float = 0.60
+    public static let ceiling: Float = 0.54
     public static let floorMargin = 0.10
 
     public static func floor(fromStrangerMax max: Double) -> Float {

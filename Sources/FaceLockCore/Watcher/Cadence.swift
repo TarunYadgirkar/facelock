@@ -70,11 +70,16 @@ public struct Cadence: Equatable, Sendable, Codable {
 
 public struct WatcherSettings: Equatable, Sendable, Codable {
     public static let countdownChoices = [5, 10, 15]
+    public static let activeInputGrace: TimeInterval = 10
+    public static let activeHeartbeat: TimeInterval = 300
+    public static let activeRecheckFloor: TimeInterval = 2
 
     public var cadence: CadenceName = .balanced
     public var countdownSeconds = 10
     /// "Slower checks on battery" switches to Relaxed.
     public var slowerOnBattery = false
+    /// Skip routine camera opens while keyboard/mouse input was recent, until idle or heartbeat.
+    public var idleGated = true
     public var lockWhenSomeoneElseLooks = false
     public var stillFace: StillFaceMode = .observe
     public var sound = false
@@ -82,6 +87,19 @@ public struct WatcherSettings: Equatable, Sendable, Codable {
     public var adaptation = true
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cadence = try c.decodeIfPresent(CadenceName.self, forKey: .cadence) ?? .balanced
+        countdownSeconds = try c.decodeIfPresent(Int.self, forKey: .countdownSeconds) ?? 10
+        slowerOnBattery = try c.decodeIfPresent(Bool.self, forKey: .slowerOnBattery) ?? false
+        idleGated = try c.decodeIfPresent(Bool.self, forKey: .idleGated) ?? true
+        lockWhenSomeoneElseLooks = try c.decodeIfPresent(Bool.self, forKey: .lockWhenSomeoneElseLooks) ?? false
+        stillFace = try c.decodeIfPresent(StillFaceMode.self, forKey: .stillFace) ?? .observe
+        sound = try c.decodeIfPresent(Bool.self, forKey: .sound) ?? false
+        notify = try c.decodeIfPresent(Bool.self, forKey: .notify) ?? true
+        adaptation = try c.decodeIfPresent(Bool.self, forKey: .adaptation) ?? true
+    }
 
     public func effectiveCadence(onBattery: Bool) -> Cadence {
         slowerOnBattery && onBattery ? .relaxed : .named(cadence)

@@ -88,6 +88,20 @@ struct AppLogicTests {
         #expect(t.pill == "Watching")
         #expect(t.headline == "Watching")
         #expect(t.detail == "You were here 4 s ago. Next check in 26 s.")
+
+        var looking = WatcherState()
+        looking.phase = .looking
+        looking.misses = 1
+        looking.lastUnclearFlags = [.dark, .turned]
+        let hintText = StatusText.make(looking, line: looking.status(now: now), now: now)
+        #expect(hintText.pill == "Looking")
+        #expect(hintText.detail?.contains("More light may help.") == true)
+
+        looking.lastUnclearFlags = [.turned]
+        #expect(StatusText.make(looking, line: looking.status(now: now), now: now).detail?.contains("Face the camera.") == true)
+
+        looking.lastUnclearFlags = []
+        #expect(StatusText.make(looking, line: looking.status(now: now), now: now).detail?.contains("Face the camera.") != true)
     }
 
     @Test("pause choices map to the engine's pauses")

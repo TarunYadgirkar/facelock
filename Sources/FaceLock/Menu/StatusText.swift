@@ -15,8 +15,20 @@ struct StatusText: Equatable {
             let secs = max(0, Int(next.timeIntervalSince(now).rounded()))
             let tail = "Next check in \(secs) s."
             detail = detail.map { "\($0). \(tail)" } ?? tail
+        } else if state.watchState == .looking, let hint = unclearHint(state.lastUnclearFlags) {
+            detail = detail.map { "\($0). \(hint)" } ?? hint
         }
         return StatusText(pill: pill(state.watchState), headline: head, detail: detail)
+    }
+
+    static func unclearHint(_ flags: QualityFlags) -> String? {
+        if flags.contains(.dark) { return "More light may help." }
+        if flags.contains(.cutOff) { return "Center your face in the camera." }
+        if flags.contains(.tooSmall) { return "Move closer to the camera." }
+        if flags.contains(.blurry) { return "Hold still for a moment." }
+        if flags.contains(.turned) { return "Face the camera." }
+        if flags.contains(.tilted) { return "Keep your head level." }
+        return nil
     }
 
     /// "Watching. You were here 12 s ago" and "Not protecting: camera access is off" each

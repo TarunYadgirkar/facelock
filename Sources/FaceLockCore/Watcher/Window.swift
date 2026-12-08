@@ -53,7 +53,7 @@ public struct WindowPolicy: Equatable, Sendable, Codable {
     public static let challengeSeconds: TimeInterval = 8
 
     public static func countdown(seconds: TimeInterval) -> WindowPolicy {
-        WindowPolicy(duration: seconds, countsFromStart: true, maxFrames: nil, stopRule: .anyFace, minFrameSpacing: 0.25)
+        WindowPolicy(duration: seconds, countsFromStart: true, maxFrames: nil, stopRule: .owner, minFrameSpacing: 0.25)
     }
 
     public static let challenge = WindowPolicy(duration: challengeSeconds, countsFromStart: true, maxFrames: nil,

@@ -34,7 +34,7 @@ final class SettingsTabController: NSTabViewController {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    required init?(coder: NSCoder) { nil }
 
     func select(_ tab: SettingsTab) {
         selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: tab) ?? 0

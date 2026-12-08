@@ -4,11 +4,11 @@ import Foundation
 public struct QualityThresholds: Equatable, Sendable, Codable {
     public var minInterOcular: Double = 28
     public var maxRollDegrees: Double = 25
-    public var maxYawProxy: Double = 0.35
+    public var maxYawProxy: Double = 0.50
     public var minEdgeMargin: Double = 2
     public var minFaceLuma: Double = 40
     /// Sharpness must reach this fraction of the enrollment's 5th percentile.
-    public var sharpnessFraction: Double = 0.5
+    public var sharpnessFraction: Double = 0.35
 
     public init() {}
 

@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test-lint:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Biometric hygiene
+        run: bash scripts/check-no-biometrics.sh
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+      - name: Lint
+        run: swiftlint lint --strict
