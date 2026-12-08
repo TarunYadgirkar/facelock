@@ -16,4 +16,6 @@ jobs:
       - run: swift --version
       - run: scripts/check-no-biometrics.sh
       - run: swift build
+      # Serial: with every suite running at once, ControllerTests' fixed 200 ms wait for the
+      # watcher's utility-QoS queue is too short on a hosted runner.
       - run: swift test --no-parallel
