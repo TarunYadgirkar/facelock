@@ -64,7 +64,14 @@ public final class WatchController: @unchecked Sendable {
         self.clock = clock
         timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .distantFuture)
-        timer.setEventHandler { [weak self] in self?.apply(.timerFired) }
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            if let idle = self.environment.secondsSinceInput() {
+                self.apply(.timerFiredWithInput(secondsSinceInput: idle))
+            } else {
+                self.apply(.timerFired)
+            }
+        }
         timer.activate()
     }
 

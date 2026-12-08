@@ -3,6 +3,8 @@ import Foundation
 public enum WatcherEvent: Equatable, Sendable {
     case start
     case timerFired
+    /// Timer fired with observed HID idle seconds so active typing can defer routine camera opens.
+    case timerFiredWithInput(secondsSinceInput: TimeInterval)
     case windowFinished(id: Int, summary: WindowSummary)
     /// Input during the countdown (CGEventSource poll) or the "I'm here" button.
     case userInput
@@ -66,7 +68,8 @@ private struct Step {
     mutating func handle(_ event: WatcherEvent) {
         switch event {
         case .start: if s.isActive { begin(.regular) }
-        case .timerFired: timerFired()
+        case .timerFired: timerFired(secondsSinceInput: nil)
+        case let .timerFiredWithInput(idle): timerFired(secondsSinceInput: idle)
         case let .windowFinished(id, summary): windowFinished(id, summary)
         case .userInput: userInput()
         case let .lockResult(outcome): lockResult(outcome)
@@ -160,7 +163,7 @@ private struct Step {
 
     // MARK: events
 
-    mutating func timerFired() {
+    mutating func timerFired(secondsSinceInput: TimeInterval?) {
         s.nextCheckAt = nil
         if let p = s.pause {
             if p.isExpired(at: now.addingTimeInterval(0.5)) {
@@ -173,6 +176,14 @@ private struct Step {
             return
         }
         guard s.isActive, s.activeWindow == nil else { return }
+        if s.phase == .present, s.settings.idleGated, let idle = secondsSinceInput,
+           idle < WatcherSettings.activeInputGrace,
+           let lastSeen = s.lastOwnerSeen, now.timeIntervalSince(lastSeen) < WatcherSettings.activeHeartbeat {
+            let untilIdle = max(WatcherSettings.activeRecheckFloor, WatcherSettings.activeInputGrace - idle)
+            let untilHeartbeat = max(WatcherSettings.activeRecheckFloor, WatcherSettings.activeHeartbeat - now.timeIntervalSince(lastSeen))
+            schedule(after: min(untilIdle, untilHeartbeat))
+            return
+        }
         switch s.phase {
         case .present: begin(.regular)
         case .looking, .stranger: begin(.recheck)

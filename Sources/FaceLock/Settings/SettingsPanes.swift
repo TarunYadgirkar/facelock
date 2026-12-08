@@ -25,6 +25,10 @@ struct GeneralPane: View {
                     ForEach(WatcherSettings.countdownChoices, id: \.self) { Text("\($0) s").tag($0) }
                 }
                 .pickerStyle(.segmented)
+                Toggle(isOn: $model.settings.idleGated) {
+                    Text("Skip routine checks while typing")
+                    Text("Waits until keyboard and mouse are idle for 10 s, with a 5-minute safety check.")
+                }
                 Toggle(isOn: $model.settings.slowerOnBattery) {
                     Text("Slower checks on battery")
                     Text("Switches to Relaxed while the Mac runs on battery.")
