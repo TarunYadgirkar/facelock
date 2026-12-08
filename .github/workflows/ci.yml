@@ -16,4 +16,4 @@ jobs:
       - run: swift --version
       - run: scripts/check-no-biometrics.sh
       - run: swift build
-      - run: swift test
+      - run: swift test --no-parallel
