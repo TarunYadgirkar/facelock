@@ -1,0 +1,121 @@
+import FaceLockCore
+import Foundation
+import Testing
+
+/// Typing stands in for the owner only while it has been unbroken since the last owner verdict.
+@Suite("Idle gate")
+struct IdleGateTests {
+    static let grace = WatcherSettings.activeInputGrace
+    static let floor = WatcherSettings.activeRecheckFloor
+    static let heartbeat = WatcherSettings.activeHeartbeat
+    static let interval = Cadence.balanced.interval
+
+    static func afterOwnerVerdict(_ settings: WatcherSettings = WatcherSettings()) -> Harness {
+        var h = Harness(settings: settings)
+        h.send(.start)
+        h.finish(summary(.owner))
+        return h
+    }
+
+    /// Fires the timer each time it comes due until a window starts, reading the idle time from
+    /// `idle` (given the seconds since the verdict). Returns the seconds from the verdict to the window.
+    static func runTimer(_ h: inout Harness, since verdict: Date, idle: (TimeInterval) -> TimeInterval) -> TimeInterval {
+        while h.startedKind == nil, h.now.timeIntervalSince(verdict) < 2 * heartbeat, let delay = h.scheduledDelay {
+            let reading = idle(h.now.timeIntervalSince(verdict) + delay)
+            h.send(.timerFiredWithInput(secondsSinceInput: reading), after: delay)
+        }
+        return h.now.timeIntervalSince(verdict)
+    }
+
+    @Test("the owner leaves 5 s after the verdict and someone else types from 25 s on: the check still runs at the interval")
+    func ownerLeavesThenSomeoneElseTypes() {
+        var h = Self.afterOwnerVerdict()
+        let waited = Self.runTimer(&h, since: h.now) { t in t < 25 ? max(0, t - 5) : 0.2 }
+        #expect(h.startedKind == .regular)
+        #expect(waited == Self.interval)
+    }
+
+    @Test("a sample that shows a 10 s gap ends the gate: the timer waits for the due time, then checks whoever is typing")
+    func gapSeenAtASample() {
+        var h = Self.afterOwnerVerdict()
+        h.send(.timerFiredWithInput(secondsSinceInput: 10), after: 10)
+        #expect(h.startedKind == nil)
+        #expect(h.scheduledDelay == 20)
+        h.send(.timerFiredWithInput(secondsSinceInput: 1), after: 20)
+        #expect(h.startedKind == .regular)
+    }
+
+    @Test("typing that starts just after a 10 s gap, before the next sample, still ends the gate")
+    func gapEndedBetweenSamples() {
+        var h = Self.afterOwnerVerdict()
+        let waited = Self.runTimer(&h, since: h.now) { t in t < 11 ? max(0, t - 0.5) : 0.2 }
+        #expect(h.startedKind == .regular)
+        #expect(waited == Self.interval)
+    }
+
+    @Test("a sample cannot vouch for input it did not see: one reading a whole interval after the verdict starts the check")
+    func sampleAfterAnUnseenInterval() {
+        var h = Self.afterOwnerVerdict()
+        h.send(.timerFiredWithInput(secondsSinceInput: 1), after: Self.interval)
+        #expect(h.startedKind == .regular)
+    }
+
+    @Test("unbroken typing is sampled from the verdict on and puts the check off until the heartbeat, no longer")
+    func unbrokenTyping() {
+        var h = Self.afterOwnerVerdict()
+        let verdict = h.now, due = h.now.addingTimeInterval(Self.interval)
+        #expect((h.scheduledDelay ?? .infinity) <= Self.grace)
+        #expect(h.state.nextCheckAt == due)
+        h.send(.timerFiredWithInput(secondsSinceInput: 0.2), after: h.scheduledDelay ?? 0)
+        #expect(h.startedKind == nil)
+        #expect(h.state.nextCheckAt == due)
+        let waited = Self.runTimer(&h, since: verdict) { _ in 0.2 }
+        #expect(h.startedKind == .regular)
+        #expect(waited >= Self.heartbeat)
+        #expect(waited <= Self.heartbeat + Self.floor)
+    }
+
+    @Test("once typing stops, the check it put off runs as soon as the grace has passed")
+    func typingStops() {
+        var h = Self.afterOwnerVerdict()
+        let waited = Self.runTimer(&h, since: h.now) { t in t < 60 ? 0.2 : t - 60 }
+        #expect(h.startedKind == .regular)
+        #expect(waited >= 60 + Self.grace)
+        #expect(waited <= 60 + Self.grace + Self.floor)
+    }
+
+    @Test("a timer with no idle reading never starts the check early: it waits for the due time")
+    func noIdleReading() throws {
+        var h = Self.afterOwnerVerdict()
+        let early = try #require(h.scheduledDelay)
+        #expect(early < Self.interval)
+        h.send(.timerFired, after: early)
+        #expect(h.startedKind == nil)
+        #expect(h.scheduledDelay == Self.interval - early)
+        h.send(.timerFired, after: Self.interval - early)
+        #expect(h.startedKind == .regular)
+    }
+
+    @Test("the retry after a camera failure in Watching keeps its backoff, typing or not")
+    func cameraRetryIsNotGated() {
+        var h = Self.afterOwnerVerdict()
+        h.send(.timerFired, after: Self.interval)
+        h.finish(summary(.cameraFailed))
+        #expect(h.state.watchState == .present)
+        let retry = Cadence.cameraRetryDelay(failures: 1)
+        #expect(h.scheduledDelay == retry)
+        h.send(.timerFiredWithInput(secondsSinceInput: 0.2), after: retry)
+        #expect(h.startedKind == .regular)
+    }
+
+    @Test("with the gate off the timer after an owner verdict is the interval, and typing changes nothing")
+    func gateOff() {
+        var settings = WatcherSettings()
+        settings.idleGated = false
+        var h = Self.afterOwnerVerdict(settings)
+        #expect(h.scheduledDelay == Self.interval)
+        #expect(h.state.nextCheckAt == h.now.addingTimeInterval(Self.interval))
+        h.send(.timerFiredWithInput(secondsSinceInput: 0.2), after: Self.interval)
+        #expect(h.startedKind == .regular)
+    }
+}
