@@ -546,4 +546,33 @@ struct WindowTests {
         #expect(sized.summary(timing: opened).frameSize == FrameSize(width: 1280, height: 720))
         #expect(CheckRecord.check(sized.summary(timing: opened), kind: .regular, at: t0).frameSize == "1280x720")
     }
+
+    @Test("countdown stays open on unclear faces and stops only once the owner is recognized")
+    func countdownDoesNotAbortOnUnclearFace() {
+        let t = Thresholds(accept: 0.5)
+        let unclear = FrameObservation(faces: [observation(score: nil, quality: [.turned])])
+        let owner = FrameObservation(faces: [observation(score: MatchScore(union: 0.7, anchor: 0.7))])
+        let acc = WindowAccumulator(policy: .countdown(seconds: 10), thresholds: t).adding(unclear)
+        #expect(!acc.shouldStop)
+        #expect(acc.adding(owner).shouldStop)
+    }
+
+    @Test("idle-gated watching skips routine camera checks while typing and fires once idle or at heartbeat")
+    func idleGatedWatching() {
+        var h = Harness()
+        h.send(.start)
+        h.finish(summary(.owner))
+        #expect(h.scheduledDelay == 30)
+
+        h.send(.timerFiredWithInput(secondsSinceInput: 2), after: 30)
+        #expect(h.startedKind == nil)
+        #expect(h.scheduledDelay == 8)
+
+        h.send(.timerFiredWithInput(secondsSinceInput: 10), after: 8)
+        #expect(h.startedKind == .regular)
+        h.finish(summary(.owner))
+
+        h.send(.timerFiredWithInput(secondsSinceInput: 1), after: 300)
+        #expect(h.startedKind == .regular)
+    }
 }

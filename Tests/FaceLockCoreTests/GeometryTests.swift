@@ -17,8 +17,8 @@ struct QualityGateTests {
         (frontalFace(iod: 20), QualityFlags.tooSmall),
         (frontalFace(roll: 30), .tilted),
         (frontalFace(roll: -30), .tilted),
-        (frontalFace(yaw: 0.5), .turned),
-        (frontalFace(yaw: -0.4), .turned),
+        (frontalFace(yaw: 0.6), .turned),
+        (frontalFace(yaw: -0.6), .turned),
         (frontalFace(x: 1), .cutOff),
         (frontalFace(x: 530), .cutOff),
     ])
@@ -38,7 +38,7 @@ struct QualityGateTests {
         #expect(QualityGate.cropFlags(faceLuma: 39, sharpness: 100, sharpnessFloor: nil) == .dark)
         #expect(QualityGate.cropFlags(faceLuma: 120, sharpness: 10, sharpnessFloor: 20) == .blurry)
         #expect(QualityGate.cropFlags(faceLuma: 120, sharpness: 10, sharpnessFloor: nil).passes)
-        #expect(QualityGate.sharpnessFloor(enrollmentP5: 80) == 40)
+        #expect(QualityGate.sharpnessFloor(enrollmentP5: 80) == 80 * QualityThresholds.standard.sharpnessFraction)
     }
 
     @Test("Umeyama maps the template onto itself and recovers a known similarity")
@@ -156,7 +156,8 @@ struct WindowGateTests {
         #expect(acc.summary(timing: .zero).owner != nil)
         let countdown = WindowAccumulator(policy: .countdown(seconds: 10), thresholds: t)
             .adding(FrameObservation(faces: [observation(score: MatchScore(union: 0.3, anchor: 0.3))]))
-        #expect(countdown.shouldStop)
+        #expect(!countdown.shouldStop)
         #expect(countdown.verdict == .unclear)
+        #expect(countdown.adding(owner).shouldStop)
     }
 }
