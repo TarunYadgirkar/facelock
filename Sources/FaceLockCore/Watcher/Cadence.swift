@@ -78,7 +78,8 @@ public struct WatcherSettings: Equatable, Sendable, Codable {
     public var countdownSeconds = 10
     /// "Slower checks on battery" switches to Relaxed.
     public var slowerOnBattery = false
-    /// Skip routine camera opens while keyboard/mouse input was recent, until idle or heartbeat.
+    /// Skip routine camera opens while keyboard/mouse input has been unbroken since the owner was
+    /// last seen, until idle or heartbeat.
     public var idleGated = true
     public var lockWhenSomeoneElseLooks = false
     public var stillFace: StillFaceMode = .observe

@@ -12,7 +12,7 @@ struct WatcherTests {
         #expect(h.state.watchState == .checking)
         h.finish(summary(.owner))
         #expect(h.state.watchState == .present)
-        #expect(h.scheduledDelay == 30)
+        #expect(h.state.nextCheckAt == h.now.addingTimeInterval(30))
         #expect(h.records.first?.verdict == .owner)
         h.send(.timerFired, after: 30)
         #expect(h.startedKind == .regular)
@@ -76,7 +76,7 @@ struct WatcherTests {
         #expect(h.has(.hideCountdown))
         #expect(h.has(.stopInputMonitor))
         #expect(h.records.contains { $0.event == .cancel && $0.cancel == .owner })
-        #expect(h.scheduledDelay == 30)
+        #expect(h.state.nextCheckAt == h.now.addingTimeInterval(30))
     }
 
     @Test("input cancels the countdown once: the forced check locks without a second countdown")
@@ -562,18 +562,25 @@ struct WindowTests {
         var h = Harness()
         h.send(.start)
         h.finish(summary(.owner))
-        #expect(h.scheduledDelay == 30)
+        #expect(h.state.nextCheckAt == h.now.addingTimeInterval(30))
 
-        h.send(.timerFiredWithInput(secondsSinceInput: 2), after: 30)
-        #expect(h.startedKind == nil)
-        #expect(h.scheduledDelay == 8)
+        // Typing is sampled from the verdict on: 8, 14, 20, 26, 32 and 38 s, past the due time.
+        for _ in 0..<6 {
+            h.send(.timerFiredWithInput(secondsSinceInput: 2), after: h.scheduledDelay ?? 0)
+            #expect(h.startedKind == nil)
+        }
+        #expect(h.scheduledDelay == 6)
 
-        h.send(.timerFiredWithInput(secondsSinceInput: 10), after: 8)
+        h.send(.timerFiredWithInput(secondsSinceInput: 10), after: 6)
         #expect(h.startedKind == .regular)
         h.finish(summary(.owner))
 
-        h.send(.timerFiredWithInput(secondsSinceInput: 1), after: 300)
+        let seen = h.now
+        for _ in 0..<100 where h.startedKind == nil {
+            h.send(.timerFiredWithInput(secondsSinceInput: 1), after: h.scheduledDelay ?? 0)
+        }
         #expect(h.startedKind == .regular)
+        #expect(h.now.timeIntervalSince(seen) == 300)
     }
 
     @Test("unclear quality flags are recorded and cleared on resolution, unlock, or pause")

@@ -107,10 +107,30 @@ private struct Step {
         effects.append(.schedule(at: at))
     }
 
+    /// Wakes the timer with the camera off; the menu keeps counting down to the routine check.
+    mutating func sampleInput(after delay: TimeInterval, due: Date) {
+        let at = now.addingTimeInterval(delay)
+        s.nextCheckAt = max(at, due)
+        effects.append(.schedule(at: at))
+    }
+
+    /// After an owner verdict the routine check is due an interval later. Typing can put it off
+    /// only while it has been unbroken since this verdict, and only sampling can tell, so with the
+    /// idle gate on the timer wakes before the grace has run out and `timerFired` samples from there.
+    mutating func scheduleRoutineCheck() {
+        let interval = s.cadence.interval
+        let due = now.addingTimeInterval(interval)
+        s.routineDueAt = due
+        s.inputUnbrokenAt = now
+        sampleInput(after: s.settings.idleGated ? min(interval, Self.sampleAfter) : interval, due: due)
+    }
+
     mutating func begin(_ kind: CheckKind) {
         s.lastWindowID += 1
         s.activeWindow = ActiveWindow(id: s.lastWindowID, kind: kind)
         s.nextCheckAt = nil
+        s.routineDueAt = nil
+        s.inputUnbrokenAt = nil
         let policy = WindowPolicy.forKind(kind, countdownSeconds: TimeInterval(s.settings.countdownSeconds))
         switch kind {
         case .countdown:
@@ -158,7 +178,7 @@ private struct Step {
         s.misses = 0
         s.lockFailed = false
         s.lastOwnerSeen = now
-        schedule(after: s.cadence.interval)
+        scheduleRoutineCheck()
     }
 
     // MARK: events
@@ -176,19 +196,50 @@ private struct Step {
             return
         }
         guard s.isActive, s.activeWindow == nil else { return }
-        if s.phase == .present, s.settings.idleGated, let idle = secondsSinceInput,
-           idle < WatcherSettings.activeInputGrace,
-           let lastSeen = s.lastOwnerSeen, now.timeIntervalSince(lastSeen) < WatcherSettings.activeHeartbeat {
-            let untilIdle = max(WatcherSettings.activeRecheckFloor, WatcherSettings.activeInputGrace - idle)
-            let untilHeartbeat = max(WatcherSettings.activeRecheckFloor, WatcherSettings.activeHeartbeat - now.timeIntervalSince(lastSeen))
-            schedule(after: min(untilIdle, untilHeartbeat))
-            return
-        }
+        if s.phase == .present, let due = s.routineDueAt, routineCheckWaits(due: due, idle: secondsSinceInput) { return }
         switch s.phase {
         case .present: begin(.regular)
         case .looking, .stranger: begin(.recheck)
         default: break
         }
+    }
+
+    /// A sample comes this long after the newest input: while typing goes on, the next sample
+    /// then finds input well inside the grace of this one, even when the timer fires late.
+    static let sampleAfter = WatcherSettings.activeInputGrace - WatcherSettings.activeRecheckFloor
+
+    /// The timer fired before the routine check that follows an owner verdict: true when the check
+    /// does not start now. Unbroken typing puts it off, up to the heartbeat; otherwise it runs when due.
+    mutating func routineCheckWaits(due: Date, idle reading: TimeInterval?) -> Bool {
+        // A reading that is not a time counts as none, so it can neither gate nor start a check early.
+        let idle = reading.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        if let idle { noteInput(idle) }
+        if let idle, s.settings.idleGated, s.inputUnbrokenAt != nil, let seen = s.lastOwnerSeen,
+           now.timeIntervalSince(seen) < WatcherSettings.activeHeartbeat {
+            let floor = WatcherSettings.activeRecheckFloor, grace = WatcherSettings.activeInputGrace
+            // Sample again when the newest input is `sampleAfter` old; once that is under the floor
+            // away, when it is a full grace old, which is the moment a gap shows.
+            let early = Self.sampleAfter - idle
+            let untilSample = early >= floor ? early : max(floor, grace - idle)
+            let untilHeartbeat = max(floor, WatcherSettings.activeHeartbeat - now.timeIntervalSince(seen))
+            sampleInput(after: min(untilSample, untilHeartbeat), due: due)
+            return true
+        }
+        // The same half second of slack as the end of a pause.
+        guard now.addingTimeInterval(0.5) < due else { return false }
+        sampleInput(after: due.timeIntervalSince(now), due: due)
+        return true
+    }
+
+    /// One reading of the time since the last input. Input is unbroken while each sample's newest
+    /// input is less than the grace after the one before (the owner verdict at first) and less than
+    /// the grace old. Comparing samples catches a gap that typing ended just before a late timer.
+    mutating func noteInput(_ idle: TimeInterval) {
+        guard let last = s.inputUnbrokenAt else { return }
+        let grace = WatcherSettings.activeInputGrace
+        let input = now.addingTimeInterval(-idle)
+        let broken = idle >= grace || input.timeIntervalSince(last) >= grace
+        s.inputUnbrokenAt = broken ? nil : max(last, input)
     }
 
     mutating func checkNow() {
@@ -270,7 +321,7 @@ private struct Step {
             }
             if stillFaceFlagged(o) { return }
         }
-        schedule(after: s.cadence.interval)
+        scheduleRoutineCheck()
     }
 
     /// True when the flag started the head-turn challenge.
@@ -378,6 +429,8 @@ private struct Step {
         if s.countdownEndsAt != nil || s.checkingShown { endCountdownUI() }
         s.activeWindow = nil
         s.nextCheckAt = nil
+        s.routineDueAt = nil
+        s.inputUnbrokenAt = nil
         s.phase = .present
         s.misses = 0
         s.secondFaceWindows = 0

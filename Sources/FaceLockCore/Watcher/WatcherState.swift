@@ -125,6 +125,11 @@ public struct WatcherState: Equatable, Sendable {
     public var checkingShown = false
     /// Quality flags from the most recent unclear check; cleared on resolution, unlock, or stop.
     public var lastUnclearFlags: QualityFlags = []
+    /// When the routine check that follows an owner verdict is due; nil once any window begins.
+    public var routineDueAt: Date?
+    /// The newest input the timer has sampled since that verdict, or the verdict itself. nil once
+    /// two samples in a row were `activeInputGrace` or more apart: typing no longer puts the check off.
+    public var inputUnbrokenAt: Date?
 
     /// From this many camera failures in a row the menu says FaceLock is not protecting.
     public static let cameraFailureLimit = 2
