@@ -116,6 +116,17 @@ struct DocsSyncTests {
         return 0
     }
 
+    /// Whether the retry after a camera failure in Watching also waits while someone types.
+    static var cameraRetryWaitsForTyping: Bool {
+        var h = Harness()
+        h.send(.start)
+        h.finish(summary(.owner))
+        h.send(.timerFired, after: h.scheduledDelay ?? 0)
+        h.finish(summary(.cameraFailed))
+        h.send(.timerFiredWithInput(secondsSinceInput: 0), after: h.scheduledDelay ?? 0)
+        return h.startedKind == nil
+    }
+
     static let countdownStopWording: [StopRule: String] = [
         .owner: "Another face does not stop the countdown",
         .anyFace: "Any other face also stops it",
@@ -242,6 +253,8 @@ struct DocsSyncTests {
         let heartbeat = num(WatcherSettings.activeHeartbeat / 60)
         let typing = Self.worstCaseWhileTyping(balanced), usual = Self.worstCase(balanced)
         let stopWording = Self.countdownStopWording[countdown.stopRule] ?? "a countdown paragraph for stop rule \(countdown.stopRule.rawValue)"
+        let cameraRetry = Self.cameraRetryWaitsForTyping ? "the retry after a camera failure there included"
+            : "the retry after a camera failure always runs"
         let lockFailed = Self.menu(sentences: 2) {
             $0.phase = .looking
             $0.lockFailed = true
@@ -261,6 +274,7 @@ struct DocsSyncTests {
                      from: "Cadence.balanced.worstCaseGrace with WatcherSettings.activeHeartbeat in place of the interval"),
             DocClaim("\"Skip routine checks while typing\" in Settings > General, \(onOff(s.idleGated)) by default",
                      from: "WatcherSettings().idleGated"),
+            DocClaim(cameraRetry, from: "the watcher's idle gate on a camera retry while Watching"),
             DocClaim("at about \(num(1 / countdown.minFrameSpacing)) frames a second",
                      from: "WindowPolicy.countdown(seconds:).minFrameSpacing"),
             DocClaim(stopWording, from: "WindowPolicy.countdown(seconds:).stopRule"),
