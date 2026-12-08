@@ -34,4 +34,26 @@ struct DocInvariantTests {
         let decoded = try JSONDecoder().decode(WatcherSettings.self, from: json)
         #expect(decoded.idleGated == true)
     }
+
+    /// The log's contents are a privacy statement (Settings > Privacy, `PrivacyCopy.checkLog`). A
+    /// new field fails here until it is added to this list and the wording still covers it.
+    @Test("the check log holds exactly the documented fields: no image, template, embedding or input event")
+    func checkLogFields() throws {
+        var r = CheckRecord.check(summary(.owner), kind: .regular, at: t0)
+        r.set(Thresholds(accept: 0.54))
+        var start = CheckStart()
+        (start.idle, start.sinceOwner, start.gateSkipped, start.heartbeat) = (3, 300, 10, true)
+        r.set(start)
+        (r.version, r.build, r.camera, r.format) = ("2.0.0", "3", "built-in", "medium/1280x720")
+        (r.cancel, r.outcome, r.note, r.failedFrames, r.frameSize) = (.owner, .locked, "n", 1, "640x480")
+        let keys = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as? [String: Any]).keys
+        #expect(Set(keys) == [
+            "at", "event", "kind", "onTime", "firstFrame", "settled", "frames", "faceCount", "bestScore", "anchorScore",
+            "quality", "verdict", "cancel", "outcome", "note", "frameSize", "failedFrames",
+            "version", "build", "threshold", "floor", "strangerScore", "idle", "sinceOwner", "gateSkipped", "heartbeat",
+            "camera", "format",
+        ])
+        let fields = Mirror(reflecting: r).children.count
+        #expect(fields == keys.count, "a CheckRecord field is missing from this test")
+    }
 }

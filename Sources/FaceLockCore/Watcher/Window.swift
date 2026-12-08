@@ -151,6 +151,17 @@ public struct FrameSize: Equatable, Sendable, Codable {
     public var text: String { "\(width)x\(height)" }
 }
 
+/// The camera behind a window, for the log: its kind and the format asked of it. Never its name.
+public struct CaptureDescription: Equatable, Sendable {
+    public let camera: String
+    public let format: String
+
+    public init(camera: String, format: String) {
+        self.camera = camera
+        self.format = format
+    }
+}
+
 /// The owner face of the window's best owner frame: what still-face, adaptation and the
 /// head-turn challenge look at.
 public struct OwnerSample: Equatable, Sendable {
@@ -189,11 +200,12 @@ public struct WindowSummary: Equatable, Sendable {
     /// Frames whose analysis threw.
     public let failedFrames: Int
     public let frameSize: FrameSize?
+    public let capture: CaptureDescription?
 
     public init(verdict: WindowVerdict, frames: Int, ownerFrames: Int, strangerFrames: Int, unclearFrames: Int,
                 noFaceFrames: Int, maxFaceCount: Int, bestScore: Float?, bestAnchorScore: Float?, qualityFlags: QualityFlags,
                 secondFace: Bool, owner: OwnerSample?, yawRange: Double?, timing: WindowTiming, failedFrames: Int = 0,
-                frameSize: FrameSize? = nil) {
+                frameSize: FrameSize? = nil, capture: CaptureDescription? = nil) {
         self.verdict = verdict
         self.frames = frames
         self.ownerFrames = ownerFrames
@@ -210,6 +222,7 @@ public struct WindowSummary: Equatable, Sendable {
         self.timing = timing
         self.failedFrames = failedFrames
         self.frameSize = frameSize
+        self.capture = capture
     }
 
     public var sawFace: Bool { maxFaceCount > 0 }
@@ -231,6 +244,7 @@ public struct WindowAccumulator: Equatable, Sendable {
     private(set) var yawMax: Double?
     private(set) var failures = 0
     private(set) var frameSize: FrameSize?
+    private(set) var capture: CaptureDescription?
 
     public init(policy: WindowPolicy, thresholds: Thresholds) {
         self.policy = policy
@@ -271,9 +285,10 @@ public struct WindowAccumulator: Equatable, Sendable {
         return a
     }
 
-    public func noting(frameSize: FrameSize) -> WindowAccumulator {
+    public func noting(frameSize: FrameSize, capture: CaptureDescription? = nil) -> WindowAccumulator {
         var a = self
         a.frameSize = a.frameSize ?? frameSize
+        a.capture = a.capture ?? capture
         return a
     }
 
@@ -305,6 +320,7 @@ public struct WindowAccumulator: Equatable, Sendable {
                       strangerFrames: counts[.stranger] ?? 0, unclearFrames: counts[.unclear] ?? 0,
                       noFaceFrames: counts[.noFace] ?? 0, maxFaceCount: maxFaces, bestScore: bestScore,
                       bestAnchorScore: bestAnchor, qualityFlags: flags, secondFace: secondFace, owner: owner,
-                      yawRange: yawRange, timing: timing, failedFrames: failures, frameSize: frameSize)
+                      yawRange: yawRange, timing: timing, failedFrames: failures, frameSize: frameSize,
+                      capture: capture)
     }
 }

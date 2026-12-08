@@ -1,4 +1,5 @@
 import CoreVideo
+import FaceLockCore
 import FaceLockVision
 import Foundation
 
@@ -25,6 +26,12 @@ public protocol FrameSource: AnyObject, Sendable {
     /// Starts delivering frames, serially, on `queue`.
     func start(queue: DispatchQueue, handler: @escaping @Sendable (CapturedFrame) -> Void)
     func stop()
+    /// What the check log says about this camera; nil for stored images.
+    var capture: CaptureDescription? { get }
+}
+
+public extension FrameSource {
+    var capture: CaptureDescription? { nil }
 }
 
 /// The stored-image camera: one image rendered once into a 640x480 BGRA frame, delivered at

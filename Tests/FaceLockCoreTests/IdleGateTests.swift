@@ -165,4 +165,56 @@ struct IdleGateTests {
         h.send(.timerFiredWithInput(secondsSinceInput: 0.5), after: 22)
         #expect(h.startedKind == .regular)
     }
+
+    // MARK: what the log says about the gate
+
+    @Test("a routine check logs whole seconds since the last input and since the owner; no gate fields when it ran on time")
+    func idleLoggedOnRoutineCheck() {
+        var h = Self.afterOwnerVerdict()
+        _ = Self.runTimer(&h, since: h.now) { t in t - 2.4 < 0 ? t : 12.6 }
+        #expect(h.startedKind == .regular)
+        h.finish(summary(.owner), after: 0.4)
+        let r = h.records.first { $0.event == .check }
+        #expect(r?.idle == 13 && r?.sinceOwner == Int(Self.interval))
+        #expect(r?.gateSkipped == nil && r?.heartbeat == nil)
+    }
+
+    @Test("unbroken typing to the heartbeat: the check that ends it logs the camera-free stretch and the checks skipped")
+    func heartbeatLogged() {
+        var h = Self.afterOwnerVerdict()
+        let waited = Self.runTimer(&h, since: h.now) { _ in 0.5 }
+        #expect(waited == Self.heartbeat)
+        h.finish(summary(.owner), after: 0.4)
+        let r = h.records.first { $0.event == .check }
+        #expect(r?.heartbeat == true && r?.sinceOwner == Int(Self.heartbeat) && r?.idle == 1)
+        #expect(r?.gateSkipped == Int((Self.heartbeat - Self.interval) / Self.interval) + 1)
+    }
+
+    @Test("typing that stops after the due time: the late check logs the skips, not a heartbeat")
+    func gateEndedByAGapLogged() {
+        var h = Self.afterOwnerVerdict()
+        let waited = Self.runTimer(&h, since: h.now) { t in max(0.5, t - 70) }
+        #expect(waited > 70 && waited < Self.heartbeat)
+        h.finish(summary(.owner), after: 0.4)
+        let r = h.records.first { $0.event == .check }
+        #expect(r?.heartbeat == nil && r?.gateSkipped == 2 && r?.sinceOwner == Int(waited.rounded()))
+    }
+
+    @Test("the screen locking while typing holds the check off leaves a gate record; an unlock leaves an unlock record")
+    func gateRecordWhenWatchingStops() {
+        var h = Self.afterOwnerVerdict()
+        var fired = 0.0
+        while fired < 60, let delay = h.scheduledDelay {
+            h.send(.timerFiredWithInput(secondsSinceInput: 0.5), after: delay)
+            fired += delay
+        }
+        h.send(.screenLocked, after: 1)
+        let g = h.records.first { $0.event == .gate }
+        #expect(g?.gateSkipped == 2 && g?.sinceOwner == Int((fired + 1).rounded()) && g?.verdict == nil)
+        h.send(.screenUnlocked, after: 5)
+        #expect(h.records.map(\.event) == [.unlock])
+        var plain = Self.afterOwnerVerdict()
+        plain.send(.screenLocked, after: 5)
+        #expect(plain.records.isEmpty)
+    }
 }

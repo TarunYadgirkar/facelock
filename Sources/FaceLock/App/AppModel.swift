@@ -34,6 +34,7 @@ final class AppModel {
     @ObservationIgnored private var setupHolders = 0
     /// Read by notifications on the watcher's queue, so it can't live on the main actor.
     @ObservationIgnored private let soundFlag = LockedFlag()
+    @ObservationIgnored private var thresholdTrail = ThresholdTrail()
 
     var state: WatcherState
     var settings: WatcherSettings {
@@ -93,6 +94,7 @@ final class AppModel {
         controller.onChange { [weak self] s in DispatchQueue.main.async { MainActor.assumeIsolated { self?.apply(s) } } }
         controller.onGalleryChange { [weak self] g in Task { @MainActor in self?.galleryAdapted(g) } }
         loadStore()
+        telemetry.record(thresholdTrail.start(info: Bundle.main.infoDictionary, thresholds: payload?.thresholds, at: Date()))
         detectLegacy()
         refreshLoginItem()
         cameraAccess = Self.currentCameraAccess(demo: options.isDemo)
@@ -203,8 +205,17 @@ final class AppModel {
         if case let .loaded(p) = storeLoad {
             payload = p
             controller.update(recognition: p.recognition)
+            logThresholds(p)
         } else {
             payload = nil
+        }
+    }
+
+    /// Writes a `thresholds` line when T, F or S differ from the last ones logged. Nothing is
+    /// written before the launch's `start` line, which carries them itself.
+    func logThresholds(_ p: EnrollmentPayload) {
+        if let r = thresholdTrail.change(to: p.thresholds, reason: p.thresholdLog.last?.reason, at: Date()) {
+            telemetry.record(r)
         }
     }
 

@@ -78,7 +78,8 @@ public final class CheckRunner: CheckPerforming, @unchecked Sendable {
         guard var r = run else { return }
         if r.gate.firstFrameAt == nil {
             r.accumulator = r.accumulator.noting(frameSize: FrameSize(width: CVPixelBufferGetWidth(frame.pixelBuffer),
-                                                                      height: CVPixelBufferGetHeight(frame.pixelBuffer)))
+                                                                      height: CVPixelBufferGetHeight(frame.pixelBuffer)),
+                                                 capture: source.capture)
             // The settle cap and the duration count from the first frame, so a slow open is not a miss.
             if !r.gate.policy.countsFromStart {
                 watchdog.schedule(deadline: .now() + r.gate.policy.maxOnTime + Self.watchdogSlack)

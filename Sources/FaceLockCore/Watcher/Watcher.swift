@@ -122,15 +122,17 @@ private struct Step {
         let due = now.addingTimeInterval(interval)
         s.routineDueAt = due
         s.inputUnbrokenAt = now
+        s.routinePutOff = false
         sampleInput(after: s.settings.idleGated ? min(interval, Self.sampleAfter) : interval, due: due)
     }
 
-    mutating func begin(_ kind: CheckKind) {
+    mutating func begin(_ kind: CheckKind, start: CheckStart? = nil) {
         s.lastWindowID += 1
-        s.activeWindow = ActiveWindow(id: s.lastWindowID, kind: kind)
+        s.activeWindow = ActiveWindow(id: s.lastWindowID, kind: kind, start: start)
         s.nextCheckAt = nil
         s.routineDueAt = nil
         s.inputUnbrokenAt = nil
+        s.routinePutOff = false
         let policy = WindowPolicy.forKind(kind, countdownSeconds: TimeInterval(s.settings.countdownSeconds))
         switch kind {
         case .countdown:
@@ -198,7 +200,7 @@ private struct Step {
         guard s.isActive, s.activeWindow == nil else { return }
         if s.phase == .present, let due = s.routineDueAt, routineCheckWaits(due: due, idle: secondsSinceInput) { return }
         switch s.phase {
-        case .present: begin(.regular)
+        case .present: begin(.regular, start: checkStart(idle: secondsSinceInput))
         case .looking, .stranger: begin(.recheck)
         default: break
         }
@@ -212,7 +214,7 @@ private struct Step {
     /// does not start now. Unbroken typing puts it off, up to the heartbeat; otherwise it runs when due.
     mutating func routineCheckWaits(due: Date, idle reading: TimeInterval?) -> Bool {
         // A reading that is not a time counts as none, so it can neither gate nor start a check early.
-        let idle = reading.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        let idle = Self.usable(reading)
         if let idle { noteInput(idle) }
         if let idle, s.settings.idleGated, s.inputUnbrokenAt != nil, let seen = s.lastOwnerSeen,
            now.timeIntervalSince(seen) < WatcherSettings.activeHeartbeat {
@@ -222,6 +224,7 @@ private struct Step {
             let early = Self.sampleAfter - idle
             let untilSample = early >= floor ? early : max(floor, grace - idle)
             let untilHeartbeat = max(floor, WatcherSettings.activeHeartbeat - now.timeIntervalSince(seen))
+            if now.addingTimeInterval(0.5) >= due { s.routinePutOff = true }
             sampleInput(after: min(untilSample, untilHeartbeat), due: due)
             return true
         }
@@ -229,6 +232,24 @@ private struct Step {
         guard now.addingTimeInterval(0.5) < due else { return false }
         sampleInput(after: due.timeIntervalSince(now), due: due)
         return true
+    }
+
+    static func usable(_ reading: TimeInterval?) -> TimeInterval? {
+        reading.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    }
+
+    /// For the log, read before `begin` clears the gate: how long the camera has been off, and
+    /// what the typing gate did with the routine check that was due.
+    func checkStart(idle reading: TimeInterval? = nil) -> CheckStart {
+        var c = CheckStart()
+        c.idle = Self.usable(reading).map { Int($0.rounded()) }
+        c.sinceOwner = s.lastOwnerSeen.map { Int(now.timeIntervalSince($0).rounded()) }
+        if s.routinePutOff, let due = s.routineDueAt {
+            c.gateSkipped = Int(max(0, now.timeIntervalSince(due)) / s.cadence.interval) + 1
+            c.heartbeat = s.inputUnbrokenAt != nil
+                && s.lastOwnerSeen.map { now.timeIntervalSince($0) >= WatcherSettings.activeHeartbeat } == true
+        }
+        return c
     }
 
     /// One reading of the time since the last input. Input is unbroken while each sample's newest
@@ -247,7 +268,7 @@ private struct Step {
         switch s.phase {
         case .present, .looking, .stranger:
             effects.append(.cancelSchedule)
-            begin(.manual)
+            begin(.manual, start: s.routinePutOff ? checkStart() : nil)
         default: break
         }
     }
@@ -255,7 +276,9 @@ private struct Step {
     mutating func windowFinished(_ id: Int, _ summary: WindowSummary) {
         guard let w = s.activeWindow, w.id == id else { return }
         s.activeWindow = nil
-        effects.append(.record(.check(summary, kind: w.kind, at: now)))
+        var record = CheckRecord.check(summary, kind: w.kind, at: now)
+        if let start = w.start { record.set(start) }
+        effects.append(.record(record))
         if summary.verdict == .cameraFailed { return cameraFailed(w.kind) }
         s.cameraFailures = 0
         switch w.kind {
@@ -385,6 +408,7 @@ private struct Step {
 
     mutating func screenUnlocked() {
         let t = now
+        effects.append(.record(CheckRecord(at: now, event: .unlock)))
         changeAvailability {
             $0.suppressions.remove(.screenLocked)
             $0.strangerOrUnclearSinceUnlock = false
@@ -425,12 +449,18 @@ private struct Step {
     }
 
     mutating func stopEverything() {
+        if s.routinePutOff {
+            var r = CheckRecord(at: now, event: .gate)
+            r.set(checkStart())
+            effects.append(.record(r))
+        }
         if s.activeWindow != nil { effects.append(.abortWindow) }
         if s.countdownEndsAt != nil || s.checkingShown { endCountdownUI() }
         s.activeWindow = nil
         s.nextCheckAt = nil
         s.routineDueAt = nil
         s.inputUnbrokenAt = nil
+        s.routinePutOff = false
         s.phase = .present
         s.misses = 0
         s.secondFaceWindows = 0

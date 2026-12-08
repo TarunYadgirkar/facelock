@@ -21,11 +21,23 @@ public enum LockOutcome: String, Codable, Sendable {
     public var isFailure: Bool { self == .failed || self == .displaySleptOnly }
 }
 
-/// One line of ~/Library/Logs/FaceLock/checks.jsonl. No images, no embeddings.
+/// One line of ~/Library/Logs/FaceLock/checks.jsonl. No images, no embeddings, no templates and
+/// nothing typed: input appears only as a whole number of seconds since the last event.
 public struct CheckRecord: Codable, Equatable, Sendable {
     public enum Event: String, Codable, Sendable {
         case check, cancel, lock, stillFace = "still_face", someoneElse = "someone_else"
+        /// A launch: app version, build and the thresholds in force. A copy marked `carried` opens
+        /// a file whose own `start` line rotation or pruning took away.
+        case start
+        /// Calibration changed T, F or S; `note` says why.
+        case thresholds
+        /// The screen unlocked.
+        case unlock
+        /// The typing gate was holding the routine check off when watching stopped (lock, sleep, pause).
+        case gate
     }
+
+    public static let carriedNote = "carried"
 
     public var at: Date
     public var event: Event
@@ -45,6 +57,24 @@ public struct CheckRecord: Codable, Equatable, Sendable {
     /// The camera's frame size, so a stream that isn't 640x480 shows up in the log.
     public var frameSize: String?
     public var failedFrames: Int?
+    public var version: String?
+    public var build: String?
+    /// T, F and S.
+    public var threshold: Float?
+    public var floor: Float?
+    public var strangerScore: Float?
+    /// Whole seconds since the last keyboard or mouse event when a routine check started.
+    public var idle: Int?
+    /// Whole seconds the camera had been off since the owner was last seen (or the screen unlocked).
+    public var sinceOwner: Int?
+    /// Routine check times that passed while typing held the check off.
+    public var gateSkipped: Int?
+    /// The check ran because the heartbeat ended the typing gate.
+    public var heartbeat: Bool?
+    /// The kind of camera (built-in, external, continuity), never its name.
+    public var camera: String?
+    /// The capture format asked of the camera.
+    public var format: String?
 
     public init(at: Date, event: Event, kind: CheckKind? = nil) {
         self.at = at
@@ -65,7 +95,38 @@ public struct CheckRecord: Codable, Equatable, Sendable {
         r.verdict = s.verdict
         r.frameSize = s.frameSize?.text
         r.failedFrames = s.failedFrames > 0 ? s.failedFrames : nil
+        r.camera = s.capture?.camera
+        r.format = s.capture?.format
         return r
+    }
+
+    public static func start(version: String, build: String, thresholds: Thresholds?, at: Date) -> CheckRecord {
+        var r = CheckRecord(at: at, event: .start)
+        r.version = version
+        r.build = build
+        r.set(thresholds)
+        return r
+    }
+
+    public static func thresholds(_ t: Thresholds, reason: String?, at: Date) -> CheckRecord {
+        var r = CheckRecord(at: at, event: .thresholds)
+        r.set(t)
+        r.note = reason
+        return r
+    }
+
+    public mutating func set(_ t: Thresholds?) {
+        threshold = t?.accept
+        floor = t?.floor
+        strangerScore = t?.stranger
+    }
+
+    /// What a check or a `gate` record says about the typing gate and the wait before it.
+    public mutating func set(_ c: CheckStart) {
+        idle = c.idle
+        sinceOwner = c.sinceOwner
+        gateSkipped = c.gateSkipped
+        heartbeat = c.heartbeat ? true : nil
     }
 
     public static func cancel(_ cause: CancelCause, at: Date) -> CheckRecord {

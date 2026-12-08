@@ -2,6 +2,8 @@ import Foundation
 
 /// ~/Library/Logs/FaceLock/checks.jsonl: one JSON object per line, rotated at 5 MB. No record is
 /// kept longer than 30 days: the log is pruned at launch and on the first write of each day.
+/// Version and thresholds are written once, on `start` and `thresholds` lines; when rotation or
+/// pruning would leave a file without them, a `start` copy marked `carried` goes in at its top.
 public final class TelemetryLog: TelemetrySink, @unchecked Sendable {
     public static let defaultURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/FaceLock/checks.jsonl")
@@ -14,6 +16,8 @@ public final class TelemetryLog: TelemetrySink, @unchecked Sendable {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private var prunedDay: Int?
+    /// This launch's `start` record with the newest thresholds folded in.
+    private var session: CheckRecord?
 
     public init(url: URL = TelemetryLog.defaultURL, maxBytes: Int = TelemetryLog.maxBytes) {
         self.url = url
@@ -45,11 +49,53 @@ public final class TelemetryLog: TelemetrySink, @unchecked Sendable {
         if size + line.count > maxBytes { rotate(now: r.at) }
         if !fm.fileExists(atPath: url.path) {
             fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            if r.event != .start, let carried = session.map({ Self.carried($0, at: r.at) }),
+               let head = try? encoder.encode(carried) {
+                line = head + [0x0A] + line
+            }
         }
+        session = Self.folding(r, into: session)
         guard let h = try? FileHandle(forWritingTo: url) else { return }
         defer { try? h.close() }
         _ = try? h.seekToEnd()
         try? h.write(contentsOf: line)
+    }
+
+    /// The session a file's later lines belong to, after `r`.
+    static func folding(_ r: CheckRecord, into session: CheckRecord?) -> CheckRecord? {
+        switch r.event {
+        case .start: return r
+        case .thresholds:
+            guard var s = session else { return nil }
+            s.threshold = r.threshold
+            s.floor = r.floor
+            s.strangerScore = r.strangerScore
+            return s
+        default: return session
+        }
+    }
+
+    static func carried(_ session: CheckRecord, at: Date) -> CheckRecord {
+        var c = session
+        c.at = at
+        c.note = CheckRecord.carriedNote
+        return c
+    }
+
+    /// Records from `cutoff` on. When the cut takes the `start` line the first kept record ran
+    /// under, a copy of it (with any later thresholds) stamped with that record's time goes first.
+    public static func pruned(_ records: [CheckRecord], before cutoff: Date) -> [CheckRecord] {
+        var session: CheckRecord?
+        var kept: [CheckRecord] = []
+        for r in records {
+            if r.at >= cutoff {
+                if kept.isEmpty, r.event != .start, let s = session { kept.append(carried(s, at: r.at)) }
+                kept.append(r)
+            } else if kept.isEmpty {
+                session = folding(r, into: session)
+            }
+        }
+        return kept
     }
 
     private func rotate(now: Date) {
@@ -85,13 +131,12 @@ public final class TelemetryLog: TelemetrySink, @unchecked Sendable {
             return
         }
         guard let first = firstRecordDate(f), first < cutoff, let text = try? String(contentsOf: f, encoding: .utf8) else { return }
-        let kept = text.split(separator: "\n").filter { line in
-            (try? decoder.decode(CheckRecord.self, from: Data(line.utf8))).map { $0.at >= cutoff } ?? false
-        }
+        let records = text.split(separator: "\n").compactMap { try? decoder.decode(CheckRecord.self, from: Data($0.utf8)) }
+        let kept = Self.pruned(records, before: cutoff).compactMap { try? encoder.encode($0) }
         if kept.isEmpty {
             try? fm.removeItem(at: f)
         } else {
-            try? SecureFile.write(Data((kept.joined(separator: "\n") + "\n").utf8), to: f)
+            try? SecureFile.write(Data(kept.joined(separator: [0x0A]) + [0x0A]), to: f)
         }
     }
 

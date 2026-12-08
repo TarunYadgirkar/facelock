@@ -58,6 +58,23 @@ public final class CameraSession: NSObject, FrameSource, AVCaptureVideoDataOutpu
 
     public static func isUsable(_ d: AVCaptureDevice) -> Bool { d.isConnected && !d.isSuspended }
 
+    /// The camera's kind for the check log. Its name can carry the owner's, so it is never logged.
+    public static func kind(of d: AVCaptureDevice) -> String {
+        if d.isContinuityCamera { return "continuity" }
+        switch d.deviceType {
+        case .builtInWideAngleCamera: return "built-in"
+        case .external: return "external"
+        default: return "other"
+        }
+    }
+
+    /// The preset in force and the device format it selected, e.g. "vga640x480/640x480".
+    public var capture: CaptureDescription? {
+        let d = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        let preset = session.sessionPreset == .vga640x480 ? "vga640x480" : "medium"
+        return CaptureDescription(camera: Self.kind(of: device), format: "\(preset)/\(d.width)x\(d.height)")
+    }
+
     public init(device: AVCaptureDevice? = CameraSession.preferredDevice()) throws {
         guard let device else { throw CameraError.noCamera }
         self.device = device

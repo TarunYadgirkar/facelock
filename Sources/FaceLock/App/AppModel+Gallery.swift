@@ -21,6 +21,7 @@ extension AppModel {
         payload = p
         storeLoad = .loaded(p)
         controller.update(recognition: p.recognition)
+        logThresholds(p)
         refreshBlock()
     }
 

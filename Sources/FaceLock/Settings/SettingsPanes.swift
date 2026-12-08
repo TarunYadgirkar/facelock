@@ -180,7 +180,7 @@ struct PrivacyPane: View {
         Form {
             Section("What FaceLock stores") {
                 StoredRow(title: "Face templates", detail: keyText, path: model.paths.enrollment.path)
-                StoredRow(title: "Check log", detail: "One line per check: camera time, scores and the verdict. No images. Kept 30 days.",
+                StoredRow(title: "Check log", detail: PrivacyCopy.checkLog,
                           path: model.paths.log.path)
                 Text(model.paths.isRelease
                      ? "No camera frame is ever saved, and nothing leaves this Mac."

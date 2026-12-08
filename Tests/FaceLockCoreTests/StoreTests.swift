@@ -239,6 +239,77 @@ struct KeyTests {
     }
 }
 
+@Suite("Log fields")
+struct LogFieldTests {
+    static let t = Thresholds(accept: 0.54)
+
+    @Test("a line written before the new fields existed still decodes, and the new ones read as absent")
+    func oldLinesDecode() throws {
+        let old = #"{"anchorScore":0.71,"at":"2026-12-01T10:00:00Z","bestScore":0.73,"event":"check","faceCount":1,"firstFrame":0.3,"frameSize":"640x360","frames":1,"kind":"regular","onTime":0.5,"quality":[],"settled":0.4,"verdict":"owner"}"#
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let r = try d.decode(CheckRecord.self, from: Data(old.utf8))
+        #expect(r.verdict == .owner && r.frameSize == "640x360")
+        #expect(r.version == nil && r.threshold == nil && r.idle == nil && r.format == nil)
+    }
+
+    @Test("start carries version, build and T, F, S; a thresholds line carries the new ones and why")
+    func startAndThresholds() {
+        let s = CheckRecord.start(version: "2.0.0", build: "3", thresholds: Self.t, at: t0)
+        #expect(s.event == .start && s.version == "2.0.0" && s.build == "3")
+        #expect(s.threshold == 0.54 && s.floor == ModelCalibration.floor && s.strangerScore == ModelCalibration.strangerScore)
+        let c = CheckRecord.thresholds(Thresholds(accept: 0.5), reason: "adaptation", at: t0)
+        #expect(c.event == .thresholds && c.threshold == 0.5 && c.note == "adaptation" && c.version == nil)
+    }
+
+    @Test("a check line carries the camera kind and format next to the frame size")
+    func captureOnCheck() {
+        let a = WindowAccumulator(policy: .regular, thresholds: Self.t)
+            .noting(frameSize: FrameSize(width: 640, height: 360), capture: CaptureDescription(camera: "built-in", format: "medium/1280x720"))
+        let r = CheckRecord.check(a.summary(timing: .zero), kind: .regular, at: t0)
+        #expect(r.frameSize == "640x360" && r.camera == "built-in" && r.format == "medium/1280x720")
+    }
+
+    @Test("rotation opens the new file with a carried start line holding the newest thresholds")
+    func rotationCarriesStart() throws {
+        let log = TelemetryLog(url: try scratchDirectory().appendingPathComponent("checks.jsonl"), maxBytes: 900)
+        log.record(.start(version: "2.0.0", build: "3", thresholds: Self.t, at: t0))
+        log.record(.thresholds(Thresholds(accept: 0.5), reason: "adaptation", at: t0))
+        for i in 0..<10 { log.record(.check(summary(.away), kind: .recheck, at: t0.addingTimeInterval(Double(i)))) }
+        log.flush()
+        #expect(!log.rotatedFiles().isEmpty)
+        let text = try String(contentsOf: log.url, encoding: .utf8)
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let first = try d.decode(CheckRecord.self, from: Data(text.split(separator: "\n")[0].utf8))
+        #expect(first.event == .start && first.note == CheckRecord.carriedNote)
+        #expect(first.version == "2.0.0" && first.build == "3" && first.threshold == 0.5)
+        let all = log.records(since: .distantPast)
+        #expect(all.filter { $0.event == .start && $0.note == nil }.count == 1)
+        #expect(all.filter { $0.event == .check }.count == 10)
+    }
+
+    @Test("pruning that takes the start line leaves a carried copy no older than the first kept record")
+    func pruneCarriesStart() {
+        let cutoff = t0.addingTimeInterval(100)
+        let records: [CheckRecord] = [
+            .start(version: "1.9.0", build: "1", thresholds: Self.t, at: t0),
+            .start(version: "2.0.0", build: "3", thresholds: Self.t, at: t0.addingTimeInterval(10)),
+            .thresholds(Thresholds(accept: 0.5), reason: "adaptation", at: t0.addingTimeInterval(20)),
+            .lock(.locked, at: t0.addingTimeInterval(150)),
+            .start(version: "2.0.1", build: "4", thresholds: Self.t, at: t0.addingTimeInterval(160)),
+            .lock(.locked, at: t0.addingTimeInterval(170)),
+        ]
+        let kept = TelemetryLog.pruned(records, before: cutoff)
+        #expect(kept.count == 4)
+        #expect(kept[0].event == .start && kept[0].note == CheckRecord.carriedNote && kept[0].at == t0.addingTimeInterval(150))
+        #expect(kept[0].version == "2.0.0" && kept[0].threshold == 0.5)
+        #expect(kept.allSatisfy { $0.at >= cutoff })
+        #expect(kept[2].version == "2.0.1" && kept[2].note == nil)
+        #expect(TelemetryLog.pruned(Array(records.suffix(2)), before: cutoff).count == 2)
+    }
+}
+
 @Suite("Telemetry retention")
 struct RetentionTests {
     @Test("records older than 30 days go at launch, with no size-triggered rotation")

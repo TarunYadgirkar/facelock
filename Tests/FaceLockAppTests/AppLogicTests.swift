@@ -237,4 +237,27 @@ struct AppLogicTests {
         #expect(s.cadence == .strict)
         #expect(s.sound)
     }
+
+    @Test("the start line carries the bundle's version and build; thresholds are logged again only when they change")
+    func thresholdTrail() {
+        var trail = ThresholdTrail()
+        let t = Thresholds(accept: 0.54), now = Date()
+        #expect(trail.change(to: t, reason: "enrollment", at: now) == nil)
+        let start = trail.start(info: ["CFBundleShortVersionString": "2.0.0", "CFBundleVersion": "3"], thresholds: t, at: now)
+        #expect(start.version == "2.0.0" && start.build == "3" && start.threshold == 0.54)
+        #expect(trail.change(to: t, reason: "adaptation", at: now) == nil)
+        let changed = trail.change(to: Thresholds(accept: 0.5), reason: "adaptation", at: now)
+        #expect(changed?.event == .thresholds && changed?.threshold == 0.5 && changed?.note == "adaptation")
+        var fresh = ThresholdTrail()
+        let bare = fresh.start(info: nil, thresholds: nil, at: now)
+        #expect(bare.version == "dev" && bare.threshold == nil)
+        #expect(fresh.change(to: t, reason: "enrollment", at: now)?.threshold == 0.54)
+    }
+
+    @Test("the privacy wording names what the log's new fields hold")
+    func privacyCopy() {
+        for word in ["unlock", "thresholds", "version", "kind and format", "camera had been off", "seconds since you last typed", "never what you typed", "No images", "30 days"] {
+            #expect(PrivacyCopy.checkLog.contains(word), "\(word)")
+        }
+    }
 }

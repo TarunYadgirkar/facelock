@@ -95,9 +95,26 @@ public enum WatchState: String, Sendable {
     case present, checking, looking, countdown, stranger, paused, notProtecting, suspended
 }
 
+/// What the log keeps about the wait before a check: input idle time and the typing gate.
+public struct CheckStart: Equatable, Sendable {
+    public var idle: Int?
+    public var sinceOwner: Int?
+    public var gateSkipped: Int?
+    public var heartbeat = false
+
+    public init() {}
+}
+
 public struct ActiveWindow: Equatable, Sendable {
     public let id: Int
     public let kind: CheckKind
+    public var start: CheckStart?
+
+    public init(id: Int, kind: CheckKind, start: CheckStart? = nil) {
+        self.id = id
+        self.kind = kind
+        self.start = start
+    }
 }
 
 public struct WatcherState: Equatable, Sendable {
@@ -130,6 +147,8 @@ public struct WatcherState: Equatable, Sendable {
     /// The newest input the timer has sampled since that verdict, or the verdict itself. nil once
     /// two samples in a row were `activeInputGrace` or more apart: typing no longer puts the check off.
     public var inputUnbrokenAt: Date?
+    /// Typing has held that check past its due time. For the log only.
+    public var routinePutOff = false
 
     /// From this many camera failures in a row the menu says FaceLock is not protecting.
     public static let cameraFailureLimit = 2

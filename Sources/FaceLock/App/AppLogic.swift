@@ -136,3 +136,34 @@ enum LegacyCheck {
         return parts.prefix(argc + 1).map { String(decoding: $0, as: UTF8.self) }
     }
 }
+
+/// The check log's `start` and `thresholds` lines: the thresholds in force are written at launch
+/// and again only when they change.
+struct ThresholdTrail: Equatable {
+    private(set) var logged: Thresholds?
+    private var started = false
+
+    static func version(_ info: [String: Any]?) -> (version: String, build: String) {
+        ((info?["CFBundleShortVersionString"] as? String) ?? "dev", (info?["CFBundleVersion"] as? String) ?? "dev")
+    }
+
+    mutating func start(info: [String: Any]?, thresholds: Thresholds?, at: Date) -> CheckRecord {
+        logged = thresholds
+        started = true
+        let v = Self.version(info)
+        return .start(version: v.version, build: v.build, thresholds: thresholds, at: at)
+    }
+
+    mutating func change(to thresholds: Thresholds, reason: String?, at: Date) -> CheckRecord? {
+        guard started, thresholds != logged else { return nil }
+        logged = thresholds
+        return .thresholds(thresholds, reason: reason, at: at)
+    }
+}
+
+enum PrivacyCopy {
+    /// Settings > Privacy. `DocInvariantTests` pins the log's fields; this must name what they hold.
+    static let checkLog = "One line per check, lock and unlock: camera time, kind and format, scores, the thresholds in force, "
+        + "the verdict, how long the camera had been off since it last saw you, and how many seconds since you last "
+        + "typed or moved the mouse (never what you typed). The app version at each launch. No images. Kept 30 days."
+}
