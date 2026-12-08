@@ -1,0 +1,34 @@
+only_rules:
+  - cyclomatic_complexity
+  - custom_rules
+
+included:
+  - Sources
+
+cyclomatic_complexity:
+  warning: 15
+  error: 15
+  ignores_case_statements: true
+
+custom_rules:
+  no_force_unwrap_or_fatal:
+    name: "No Force Cast, Force Try, or fatalError"
+    included: "Sources/.*\\.swift"
+    regex: '\b(try!|as!|fatalError\()'
+    message: "Handle errors explicitly instead of using try!, as!, or fatalError()."
+    severity: error
+
+  no_ui_or_capture_in_core:
+    name: "FaceLockCore Has No AppKit, SwiftUI, or AVFoundation"
+    included: "Sources/FaceLockCore/.*\\.swift"
+    regex: '^\s*import\s+(AppKit|SwiftUI|AVFoundation)\b'
+    message: "FaceLockCore must stay pure: no AppKit, SwiftUI, or AVFoundation imports."
+    severity: error
+
+  no_network_outside_model_downloader:
+    name: "No Network Requests Outside Model Downloader"
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/FaceLockVision/RecognizerDownload\\.swift"
+    regex: '\bURLSession\b'
+    message: "FaceLock makes network requests only in RecognizerDownload.swift for the one-time model download."
+    severity: error
