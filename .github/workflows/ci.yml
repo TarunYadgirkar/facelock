@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Apple silicon: Float16 does not exist on x86_64 macOS, so the package cannot build on Intel.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: scripts/check-no-biometrics.sh
+      - run: swift build
+      - run: swift test
