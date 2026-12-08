@@ -16,4 +16,6 @@ jobs:
       - name: Test
         run: swift test
       - name: Lint
-        run: swiftlint lint --strict
+        run: |
+          command -v swiftlint >/dev/null || brew install swiftlint
+          swiftlint lint --strict
