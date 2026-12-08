@@ -52,9 +52,9 @@ public final class FacePipeline: @unchecked Sendable {
         self.quality = quality
     }
 
-    /// Camera path: a full BGRA frame (640x480 from the capture settings), scaled into the detector
-    /// input. Any other aspect is centre-cropped to 4:3 first, never stretched, so faces keep the
-    /// proportions they were enrolled with (N6).
+    /// Camera path: a full BGRA frame (640x480, or 853x480 from a 16:9 stream), scaled into the
+    /// detector input. Any other aspect is centre-cropped to 4:3 first, never stretched, so faces
+    /// keep the proportions they were enrolled with (N6).
     public func analyze(frame: vImage_Buffer, recognition: RecognitionContext?,
                         options: AnalysisOptions = .runtime) throws -> FrameAnalysis {
         let t0 = millisNow()

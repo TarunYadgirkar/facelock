@@ -19,11 +19,16 @@ struct StandInOwner {
 }
 
 enum Latency {
-    static func run(image: URL, lfw: URL?, models: ModelLocator, frames: Int, manifestImages: Int, reps: Int) throws -> [String: Any] {
+    static func run(image: URL, lfw: URL?, models: ModelLocator, frames: Int, manifestImages: Int, reps: Int,
+                    frameSize: FrameSize = CaptureFormat.target) throws -> [String: Any] {
         let pipeline = try FacePipeline(models: models)
-        let frame = try cameraFrame(image)
-        let owner = try StandInOwner(pipeline: pipeline, frame: frame)
-        var out: [String: Any] = ["runtime_frame": try runtimeFrame(pipeline, frame, owner.recognition, frames: frames)]
+        let frame = try cameraFrame(image, size: frameSize)
+        // Enrolled at 640x480, as the owner is, whatever the frame under test.
+        let owner = try StandInOwner(pipeline: pipeline, frame: try cameraFrame(image))
+        var runtime = try runtimeFrame(pipeline, frame, owner.recognition, frames: frames)
+        runtime["frame_size"] = frameSize.text
+        runtime["owner_score"] = rounded(Double(try ownerScore(pipeline, frame, owner.recognition)), 4)
+        var out: [String: Any] = ["runtime_frame": runtime]
         if let lfw {
             out["manifest"] = try manifest(pipeline, lfw: lfw, images: manifestImages, reps: reps)
         }
@@ -32,8 +37,21 @@ enum Latency {
         return out
     }
 
+    /// The stand-in owner's score on `frame`, and so what the frame's shape and size cost in match.
+    static func ownerScore(_ p: FacePipeline, _ frame: BGRABuffer, _ r: RecognitionContext) throws -> Float {
+        let a = try frame.withVImage { try p.analyze(frame: $0, recognition: r) }
+        guard let s = a.observation.faces.first?.score else { throw BenchError("no scored face in the frame") }
+        return s.union
+    }
+
     /// The camera path on one stored 640x480 frame: vImageScale, detect, align, crop checks, embed, score.
     static func runtimeFrame(_ p: FacePipeline, _ frame: BGRABuffer, _ r: RecognitionContext, frames: Int) throws -> [String: Any] {
+        var lumaMs: [Double] = []
+        for _ in 0..<frames {
+            let t0 = Usage.now()
+            _ = frame.withVImage { meanLuma($0) }
+            lumaMs.append(Usage.now().since(t0).wallMs)
+        }
         for _ in 0..<10 { _ = try autoreleasepool { try frame.withVImage { try p.analyze(frame: $0, recognition: r) } } }
         var times: [StageTimes] = []
         let u0 = Usage.now()
@@ -43,6 +61,7 @@ enum Latency {
         let d = Usage.now().since(u0)
         return stageJSON(times).merging([
             "frames": frames, "cpu_ms_per_frame": rounded(d.cpuMs / Double(frames), 3),
+            "settle_luma_ms_median": rounded(Stats.median(lumaMs), 3),
             "cpu_energy_mj_per_frame": rounded(d.energyMJ / Double(frames), 3),
         ]) { a, _ in a }
     }

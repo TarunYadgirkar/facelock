@@ -43,6 +43,7 @@ facelock-bench: FaceLock's benchmark harness. Every subcommand runs in memory an
 
   accuracy --lfw bench/data/lfw_funneled [--anchors 54]
   latency [--image Tests/Fixtures/grace_hopper.jpg] [--lfw DIR] [--frames 200] [--manifest-images 1190] [--reps 2]
+          [--frame 854x480]          (the frame the camera delivers; the scene sits in its 4:3 middle)
   burst [--idle 30] [--bursts 5]
   cold [--runs 4]
   idle [--seconds 600] [--state present|locked]
@@ -66,7 +67,7 @@ func run() async throws {
     case "latency":
         printJSON(try Latency.run(image: args.url("image") ?? fixture, lfw: args.url("lfw"), models: models,
                                   frames: args.int("frames", 200), manifestImages: args.int("manifest-images", 1190),
-                                  reps: args.int("reps", 2)))
+                                  reps: args.int("reps", 2), frameSize: try frameSize(args.string("frame", "640x480"))))
     case "burst":
         printJSON(try Burst.run(image: args.url("image") ?? fixture, models: models, idle: args.double("idle", 30),
                                 bursts: args.int("bursts", 5)))
