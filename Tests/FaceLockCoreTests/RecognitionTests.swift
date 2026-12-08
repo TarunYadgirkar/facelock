@@ -91,7 +91,7 @@ struct CalibrationTests {
         let tight = (0..<12).map { template(vector(near: base, cosine: 0.97, seed: $0), at: Double($0) * 10, session: $0 % 3,
                                             target: "t\($0 % 4)") }
         let high = Calibrator.calibrate(Gallery(tight))
-        #expect(high.thresholds.accept == 0.60)
+        #expect(high.thresholds.accept == ModelCalibration.ceiling)
         #expect(high.clampedToCeiling)
         #expect(!high.clampedToFloor)
         #expect(Calibrator.headline(high) == "Your looks pass with room to spare.")
@@ -115,7 +115,7 @@ struct CalibrationTests {
         let r = Calibrator.calibrate(Gallery(ts))
         let expected = r.ownerLow! - 0.05
         #expect(r.thresholds.accept == expected)
-        #expect(expected > 0.44 && expected < 0.60)
+        #expect(expected > ModelCalibration.floor && expected < ModelCalibration.ceiling)
         #expect(!r.singleSession)
     }
 
@@ -129,10 +129,10 @@ struct CalibrationTests {
         #expect(far.thresholds.accept == t)
         #expect(!far.raisedForSomeoneElse)
         let close = Calibrator.adjusting(r, someoneElseMax: t - 0.02)
-        #expect(abs(close.thresholds.accept - (t + 0.03)) < 1e-6)
+        #expect(abs(close.thresholds.accept - min(ModelCalibration.ceiling, t + 0.03)) < 1e-6)
         #expect(close.raisedForSomeoneElse)
         let over = Calibrator.adjusting(r, someoneElseMax: 0.7)
-        #expect(over.thresholds.accept == 0.60)
+        #expect(over.thresholds.accept == ModelCalibration.ceiling)
     }
 }
 
