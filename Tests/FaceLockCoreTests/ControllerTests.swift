@@ -72,7 +72,8 @@ struct ControllerTests {
         let c = WatchController(settings: WatcherSettings(), recognition: RecognitionContext(gallery: Gallery(anchors), thresholds: Thresholds(accept: 0.6)),
                                 checks: checks, environment: RecordingEnvironment(idle: nil))
         c.send(.start)
-        try await Task.sleep(for: .milliseconds(200))
+        // The step that takes the owner verdict also decides on adaptation, so wait for that step.
+        for _ in 0..<200 where c.snapshot.lastOwnerSeen == nil { try await Task.sleep(for: .milliseconds(25)) }
         #expect(c.currentRecognition.gallery.adaptive.isEmpty)
         #expect(c.snapshot.watchState == .present)
     }
