@@ -123,6 +123,8 @@ public struct WatcherState: Equatable, Sendable {
     public var lockFailed = false
     /// The countdown panel shows "Checking for you" during the confirm check.
     public var checkingShown = false
+    /// Quality flags from the most recent unclear check; cleared on resolution, unlock, or stop.
+    public var lastUnclearFlags: QualityFlags = []
 
     /// From this many camera failures in a row the menu says FaceLock is not protecting.
     public static let cameraFailureLimit = 2

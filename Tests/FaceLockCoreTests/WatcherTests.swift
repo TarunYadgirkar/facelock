@@ -575,4 +575,33 @@ struct WindowTests {
         h.send(.timerFiredWithInput(secondsSinceInput: 1), after: 300)
         #expect(h.startedKind == .regular)
     }
+
+    @Test("unclear quality flags are recorded and cleared on resolution, unlock, or pause")
+    func unclearFlagsLifecycle() {
+        var h = Harness()
+        h.send(.start)
+        let unclearSummary = WindowSummary(
+            verdict: .unclear, frames: 3, ownerFrames: 0, strangerFrames: 0, unclearFrames: 3, noFaceFrames: 0,
+            maxFaceCount: 1, bestScore: nil, bestAnchorScore: nil, qualityFlags: [.dark, .turned],
+            secondFace: false, owner: nil, yawRange: nil, timing: .zero
+        )
+        h.finish(unclearSummary)
+        #expect(h.state.lastUnclearFlags == [.dark, .turned])
+
+        h.send(.timerFired, after: 10)
+        h.finish(summary(.away))
+        #expect(h.state.lastUnclearFlags.isEmpty)
+
+        h.send(.checkNow)
+        h.finish(unclearSummary)
+        #expect(h.state.lastUnclearFlags == [.dark, .turned])
+        h.send(.pause(.untilUnlock))
+        #expect(h.state.lastUnclearFlags.isEmpty)
+
+        h.send(.resume)
+        h.finish(unclearSummary)
+        #expect(h.state.lastUnclearFlags == [.dark, .turned])
+        h.send(.screenUnlocked)
+        #expect(h.state.lastUnclearFlags.isEmpty)
+    }
 }

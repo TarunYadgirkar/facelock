@@ -208,12 +208,19 @@ private struct Step {
         if summary.verdict == .cameraFailed { return cameraFailed(w.kind) }
         s.cameraFailures = 0
         switch w.kind {
-        case .regular, .recheck, .manual: afterCheck(summary)
-        case .countdown: afterCountdown(summary)
+        case .regular, .recheck, .manual:
+            s.lastUnclearFlags = summary.verdict == .unclear ? summary.qualityFlags : []
+            afterCheck(summary)
+        case .countdown:
+            if summary.verdict != .unclear { s.lastUnclearFlags = [] }
+            afterCountdown(summary)
         case .confirm:
+            s.lastUnclearFlags = []
             endCountdownUI()
             summary.verdict == .owner ? backToWatching() : lock()
-        case .challenge: afterChallenge(summary)
+        case .challenge:
+            s.lastUnclearFlags = []
+            afterChallenge(summary)
         }
     }
 
@@ -330,6 +337,7 @@ private struct Step {
         changeAvailability {
             $0.suppressions.remove(.screenLocked)
             $0.strangerOrUnclearSinceUnlock = false
+            $0.lastUnclearFlags = []
             $0.lockFailed = false
             if $0.pause == .untilUnlock || $0.pause?.isExpired(at: t) == true { $0.pause = nil }
         }
@@ -374,6 +382,7 @@ private struct Step {
         s.misses = 0
         s.secondFaceWindows = 0
         s.someoneElseInView = false
+        s.lastUnclearFlags = []
         effects.append(.cancelSchedule)
     }
 }
