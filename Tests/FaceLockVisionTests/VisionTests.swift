@@ -174,8 +174,6 @@ struct VisionTests {
         #expect(abs(narrow.face.landmarks.yawProxy - cropped.face.landmarks.yawProxy) < 0.02)
         let r = FacePipeline.detectorRegion(width: 1280, height: 720)
         #expect(r.x == 160 && r.y == 0 && r.width == 960 && r.height == 720)
-        let boxed = FacePipeline.detectorRegion(width: 853, height: 480)
-        #expect(boxed.x == 106 && boxed.width == 640 && boxed.height == 480)
         let tall = FacePipeline.detectorRegion(width: 640, height: 640)
         #expect(tall.x == 0 && tall.y == 80 && tall.width == 640 && tall.height == 480)
     }

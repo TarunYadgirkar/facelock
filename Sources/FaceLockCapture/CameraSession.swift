@@ -15,10 +15,8 @@ public enum CameraError: Error, CustomStringConvertible {
     }
 }
 
-/// The real camera: one AVCaptureSession configured once (front camera, BGRA, delegate on the
-/// check queue) and left stopped between windows. The device format is chosen by `CaptureFormat`
-/// and set again before each window: a camera's format is shared by every app on the Mac, and a
-/// stopped session comes back in whatever format the last app left.
+/// The real camera: one AVCaptureSession configured once (front camera, 640x480, BGRA, delegate
+/// on the check queue) and left stopped between windows.
 public final class CameraSession: NSObject, FrameSource, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     public static let frameWidth = 640
     public static let frameHeight = 480
@@ -27,7 +25,6 @@ public final class CameraSession: NSObject, FrameSource, AVCaptureVideoDataOutpu
     private let output = AVCaptureVideoDataOutput()
     private let sessionQueue = DispatchQueue(label: "com.tarunyadgirkar.facelock.camera", qos: .utility)
     public let device: AVCaptureDevice
-    private let choice: CaptureFormat.Choice?
     private let lock = NSLock()
     private var handler: (@Sendable (CapturedFrame) -> Void)?
     private var runtimeErrorObserver: NSObjectProtocol?
@@ -71,65 +68,27 @@ public final class CameraSession: NSObject, FrameSource, AVCaptureVideoDataOutpu
         }
     }
 
-    static func size(_ f: AVCaptureDevice.Format) -> FrameSize {
-        let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
-        return FrameSize(width: Int(d.width), height: Int(d.height))
-    }
-
-    /// The camera's formats as `CaptureFormat.choose` takes them. Reading them needs no camera access.
-    public static func formats(of d: AVCaptureDevice) -> [CameraFormat] {
-        d.formats.map { f in
-            let s = size(f)
-            return CameraFormat(width: s.width, height: s.height, frameRates: f.videoSupportedFrameRateRanges.map(\.maxFrameRate))
-        }
-    }
-
-    static func presets(for size: FrameSize?) -> [AVCaptureSession.Preset] {
-        switch size {
-        case CaptureFormat.target: return [.vga640x480]
-        case FrameSize(width: 1280, height: 720): return [.hd1280x720, .high]
-        case nil: return [.vga640x480]
-        default: return [.high]
-        }
-    }
-
-    /// The format the camera is in now, and the chosen one when another app holds it elsewhere.
+    /// The preset in force and the device format it selected, e.g. "vga640x480/640x480".
     public var capture: CaptureDescription? {
-        CaptureDescription(camera: Self.kind(of: device),
-                           format: CaptureFormat.describe(active: Self.size(device.activeFormat), chosen: choice))
-    }
-
-    /// Puts the camera in the chosen format unless it is already there or another app is using it:
-    /// changing the format under a video call would change the call's picture. Whatever format
-    /// arrives, the output box keeps 480 rows of it.
-    private func applyChosenFormat() {
-        guard let choice, device.formats.indices.contains(choice.index) else { return }
-        let wanted = device.formats[choice.index]
-        guard Self.size(wanted) == choice.format.size, device.activeFormat != wanted, !device.isInUseByAnotherApplication,
-              (try? device.lockForConfiguration()) != nil else { return }
-        device.activeFormat = wanted
-        device.unlockForConfiguration()
+        let d = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        let preset = session.sessionPreset == .vga640x480 ? "vga640x480" : "medium"
+        return CaptureDescription(camera: Self.kind(of: device), format: "\(preset)/\(d.width)x\(d.height)")
     }
 
     public init(device: AVCaptureDevice? = CameraSession.preferredDevice()) throws {
         guard let device else { throw CameraError.noCamera }
         self.device = device
-        choice = CaptureFormat.choose(Self.formats(of: device))
         super.init()
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        // The preset that matches the chosen format where there is one; `applyChosenFormat` sets the
-        // format itself, at once and before every window, because a preset is applied only once.
-        let presets = Self.presets(for: choice?.format.size)
-        session.sessionPreset = presets.first(where: session.canSetSessionPreset) ?? .medium
+        session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw CameraError.cannotAddInput }
         session.addInput(input)
-        applyChosenFormat()
-        // Scaled to fit the box, never stretched: the pipeline crops the middle 640x480 (N6).
+        // 640x480 whatever the preset gives, so the detector sees the scale it was enrolled at (N6).
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                                kCVPixelBufferWidthKey as String: CaptureFormat.outputBox.width,
-                                kCVPixelBufferHeightKey as String: CaptureFormat.outputBox.height]
+                                kCVPixelBufferWidthKey as String: Self.frameWidth,
+                                kCVPixelBufferHeightKey as String: Self.frameHeight]
         output.alwaysDiscardsLateVideoFrames = true
         guard session.canAddOutput(output) else { throw CameraError.cannotAddOutput }
         session.addOutput(output)
@@ -152,7 +111,6 @@ public final class CameraSession: NSObject, FrameSource, AVCaptureVideoDataOutpu
         lock.withLock { self.handler = handler }
         output.setSampleBufferDelegate(self, queue: queue)
         sessionQueue.async {
-            self.applyChosenFormat()
             let t0 = uptimeSeconds()
             self.session.startRunning()
             let open = uptimeSeconds() - t0

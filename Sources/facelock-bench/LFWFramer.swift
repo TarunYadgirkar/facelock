@@ -45,20 +45,8 @@ final class LFWFramer {
 }
 
 /// The stored-image camera's 640x480 frame of one image, for runtime-path measurements.
-/// The stored image as a camera frame. A frame of another shape holds the same 640x480 scene in
-/// its centred 4:3 part, as a camera of that shape would deliver it.
-func cameraFrame(_ url: URL, size: FrameSize = CaptureFormat.target) throws -> BGRABuffer {
-    let b = BGRABuffer(width: size.width, height: size.height)
-    b.fill(gray: 90)
-    let img = try ImageFile.load(url), crop = CaptureFormat.crop(size)
-    let s = min(Double(crop.width) / Double(img.width), Double(crop.height) / Double(img.height))
-    let w = Double(img.width) * s, h = Double(img.height) * s
-    b.context().draw(img, in: CGRect(x: (Double(size.width) - w) / 2, y: (Double(size.height) - h) / 2, width: w, height: h))
+func cameraFrame(_ url: URL) throws -> BGRABuffer {
+    let b = BGRABuffer(width: 640, height: 480)
+    ImageFile.render(try ImageFile.load(url), into: b)
     return b
-}
-
-func frameSize(_ text: String) throws -> FrameSize {
-    let p = text.split(separator: "x").compactMap { Int($0) }
-    guard p.count == 2, p[0] >= 64, p[1] >= 64, p[0] <= 4096, p[1] <= 4096 else { throw BenchError("--frame takes WIDTHxHEIGHT, e.g. 854x480") }
-    return FrameSize(width: p[0], height: p[1])
 }
